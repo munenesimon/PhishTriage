@@ -1,0 +1,127 @@
+"""URL checks. URLs are analysed as strings; nothing is ever fetched or opened."""
+from __future__ import annotations
+
+import ipaddress
+import re
+from urllib.parse import unquote, urlsplit
+
+from engine.context import AnalysisContext
+from engine.domains import registrable_domain, split_domain
+from engine.email_parser import ParsedUrl
+from engine.findings import Category, EvidenceStatus, Finding, Severity
+
+SHORTENERS = {
+    "bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "is.gd", "buff.ly", "rebrand.ly", "cutt.ly",
+    "shorturl.at", "tiny.cc", "rb.gy", "t.ly", "lnkd.in", "s.id", "v.gd", "bl.ink", "short.io",
+}
+UNCOMMON_TLDS = {"zip", "mov", "top", "xyz", "click", "gq", "tk", "ml", "cf", "ga", "icu", "cyou", "rest", "country", "kim"}
+DANGEROUS_SCHEMES = {"javascript", "data", "vbscript", "file"}
+LOGIN_WORDS = re.compile(r"(log-?in|sign-?in|verify|secure|account|update|password|webmail|auth)", re.IGNORECASE)
+ANCHOR_URLISH = re.compile(r"^(?:https?://)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?::\d+)?(?:[/?#]\S*)?$", re.IGNORECASE)
+PCT = re.compile(r"%[0-9a-fA-F]{2}")
+
+
+def _ip(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host.strip("[]"))
+        return True
+    except ValueError:
+        return False
+
+
+def _anchor_host(text: str) -> str:
+    m = ANCHOR_URLISH.match(text.strip())
+    return m.group(1).lower() if m else ""
+
+
+def analyze_urls(ctx: AnalysisContext) -> list[Finding]:
+    out: list[Finding] = []
+    top = ctx.parsed.top
+    sender_regs = {registrable_domain(a.domain) for g in (top.from_, top.reply_to, top.return_path) for a in g if a.domain}
+    watch_regs = {w.domain for w in ctx.watch}
+    remote_refs: list[str] = []
+
+    for u in ctx.parsed.urls:
+        ref, grp = f"url:{u.index}", f"url:{u.index}"
+        active = [s for s in u.sources if s in ("html:a", "html:area", "html:form", "html:iframe")]
+        try:
+            parts = urlsplit(u.url)
+            port = parts.port
+        except ValueError:
+            out.append(Finding("URL-015", Category.URL, Severity.LOW, "Malformed URL",
+                               "The URL could not be parsed cleanly; malformed URLs are sometimes used to evade filters.",
+                               ref, EvidenceStatus.INCONCLUSIVE, {"url": u.url}, signal_group=grp))
+            continue
+        host = u.host
+        reg = registrable_domain(host) if host else ""
+
+        # Anchor text that names a different site than the real destination
+        if host:
+            for text in u.anchor_texts:
+                shown = _anchor_host(text)
+                if shown and registrable_domain(shown) != reg:
+                    out.append(Finding("URL-001", Category.URL, Severity.HIGH, "Link text shows a different site than the link goes to",
+                                       "The visible link text names one site while the link actually points to another. "
+                                       "This is a classic way to disguise a malicious destination.",
+                                       ref, EvidenceStatus.VERIFIED,
+                                       {"shown": text, "shown_domain": registrable_domain(shown), "actual_url": u.url,
+                                        "actual_domain": reg}, signal_group=grp))
+                    break
+
+        if u.scheme in DANGEROUS_SCHEMES and active:
+            out.append(Finding("URL-004", Category.URL, Severity.HIGH, f"Link uses the '{u.scheme}:' scheme",
+                               "Links using script, data or file schemes can execute content or hide the real target instead of "
+                               "navigating to a web page.", ref, EvidenceStatus.VERIFIED, {"url": u.url[:200]}, signal_group=grp))
+            continue
+        if u.scheme not in ("http", "https", "ftp") or not host:
+            continue
+
+        if _ip(host):
+            out.append(Finding("URL-002", Category.URL, Severity.MEDIUM, "Link points to a raw IP address",
+                               "Legitimate services rarely ask users to sign in at a bare IP address.", ref,
+                               EvidenceStatus.VERIFIED, {"url": u.url, "ip": host}, signal_group=grp))
+        if reg in SHORTENERS:
+            out.append(Finding("URL-003", Category.URL, Severity.LOW, "URL shortener hides the destination",
+                               "The final destination cannot be seen without following the link, which this tool never does.",
+                               ref, EvidenceStatus.VERIFIED, {"url": u.url, "shortener": reg}, signal_group=grp))
+        if parts.username is not None:
+            sev = Severity.HIGH if "." in unquote(parts.username) else Severity.LOW
+            out.append(Finding("URL-006", Category.URL, sev, "URL contains embedded credentials or a decoy before '@'",
+                               "Text before '@' is ignored when choosing the destination but can look like a trusted domain.",
+                               ref, EvidenceStatus.VERIFIED, {"userinfo": unquote(parts.username), "actual_host": host},
+                               signal_group=grp))
+        min_len = ctx.det("url", "min_length_for_encoding_check", 40)
+        if len(u.url) >= min_len and len(PCT.findall(u.url)) * 3 / len(u.url) > ctx.det("url", "max_percent_encoded_ratio", 0.25):
+            out.append(Finding("URL-007", Category.URL, Severity.LOW, "URL is heavily percent-encoded",
+                               "Heavy encoding can be used to obscure the real path or evade pattern matching.", ref,
+                               EvidenceStatus.VERIFIED, {"url": u.url[:200]}, signal_group=grp))
+        if port not in (None, 80, 443):
+            out.append(Finding("URL-008", Category.URL, Severity.LOW, f"Non-standard port {port}",
+                               "Web links to unusual ports are uncommon for legitimate mail.", ref, EvidenceStatus.VERIFIED,
+                               {"url": u.url, "port": port}, signal_group=grp))
+        tld = split_domain(host)[2].rsplit(".", 1)[-1]
+        if tld in UNCOMMON_TLDS:
+            out.append(Finding("URL-009", Category.URL, Severity.LOW, f"Uncommon top-level domain '.{tld}'",
+                               "Some TLDs are over-represented in abuse, but many legitimate sites use them. Weak evidence.",
+                               ref, EvidenceStatus.VERIFIED, {"host": host}, signal_group=grp))
+        if (reg and reg not in sender_regs and reg not in watch_regs and not _ip(host)
+                and LOGIN_WORDS.search((parts.path or "") + " " + host) and u.sources and "text" in u.sources + active):
+            out.append(Finding("URL-011", Category.URL, Severity.LOW, "Sign-in style link on a domain unrelated to the sender",
+                               "The link path or host suggests an account or sign-in page on a domain that is not the sender's.",
+                               ref, EvidenceStatus.VERIFIED, {"url": u.url[:200], "domain": reg}, signal_group=grp))
+        if "html:form" in u.sources:
+            out.append(Finding("URL-013", Category.URL, Severity.MEDIUM, "Email contains a form that submits to an external URL",
+                               "Forms inside email can collect credentials directly; legitimate services link to a web page instead.",
+                               ref, EvidenceStatus.VERIFIED, {"action": u.url[:200]}, signal_group=grp))
+        elif any(s in u.sources for s in ("html:script", "html:iframe", "html:embed")):
+            out.append(Finding("URL-013", Category.URL, Severity.LOW, "Email references active content",
+                               "The HTML references a script, frame or embed. Nothing is loaded by this tool.", ref,
+                               EvidenceStatus.VERIFIED, {"url": u.url[:200], "sources": u.sources}, signal_group=grp))
+        if any(s in u.sources for s in ("html:img", "html:link", "html:source")):
+            remote_refs.append(ref)
+
+    if remote_refs:
+        out.append(Finding("URL-014", Category.URL, Severity.INFO, "Remote content references (not fetched)",
+                           "The HTML references remote images or resources, which can act as tracking beacons. This tool "
+                           "never loads them.", "html", EvidenceStatus.VERIFIED, {"refs": remote_refs[:20], "count": len(remote_refs)}))
+    return out

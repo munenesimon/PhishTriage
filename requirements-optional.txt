@@ -1,0 +1,6 @@
+# Optional features. Each is installed separately by setup; the core works without all of them.
+dkimpy>=1.1        # local DKIM verification (also needs DNS lookups enabled in Settings)
+dnspython>=2.6     # DNS resolver used by dkimpy
+keyring>=24        # store provider API keys in the OS credential store
+yara-python>=4.5   # local YARA scanning (needs rules you provide)
+geoip2>=4.8        # optional: read local MaxMind GeoLite2 City/ASN databases (offline)

@@ -1,0 +1,62 @@
+# PhishTriage
+
+PhishTriage is a Python-based, local-first phishing investigation and triage tool. It analyses `.eml` files, evaluates
+email headers and authentication indicators, checks IP and domain reputation (opt-in, with your consent for each
+investigation), inspects nested attachments, and identifies suspicious or concealed content. It generates evidence-based
+risk assessments and investigation reports, with SQLite storage for locally managed investigation data to help reduce
+unnecessary exposure of sensitive information.
+
+The project is designed to evolve beyond `.eml` files, with planned support for additional email formats, email services
+and standalone file investigations. Its extensible architecture aims to bring multiple sources of potentially malicious
+content into a unified investigation and triage workflow.
+
+Built to support cybersecurity analysts, IT administrators and security researchers in phishing investigation and
+incident triage.
+
+Rule-based and transparent: no ML, chatbot, cloud account or API key needed for core use. Python + Streamlit + SQLite.
+
+**Status: Phases 1-6 of 8.** Safe ingestion, local analysis (sender, authentication, content, URLs, lookalike
+domains, attachments, optional local DKIM), explainable scoring with separate risk and confidence, PDF/JSON reports
+with defanged and redacted modes, history, backup and restore, and optional threat-intelligence lookups (AbuseIPDB, OTX), opt-in static inspection of PDF, ZIP and Office attachments (hidden text, active content, encoded payloads), and an offline IP Locator with optional GeoLite2 country/AS notes
+that you approve per investigation. VirusTotal, URLScan, ClamAV/YARA (Phase 7) and release hardening (Phase 8) are not built yet. See `docs/ISSUES.md`.
+
+A risk band is a triage aid, never a verdict. Missing or unknown results are not evidence a message is safe.
+
+## Run
+
+Windows (PowerShell, from this folder):
+```
+powershell -ExecutionPolicy Bypass -File .\setup.ps1
+powershell -ExecutionPolicy Bypass -File .\run_tests.ps1
+powershell -ExecutionPolicy Bypass -File .\run.ps1       # http://127.0.0.1:8501, local only
+```
+Linux/macOS: `./setup.sh`, then `. .venv/bin/activate && streamlit run app.py`.
+
+First thing to do in the app: Settings, then list your receiving mail system under *Trusted receiving systems* and
+your own domains, otherwise authentication headers are treated as unverified.
+
+Data lives in `./user_data` (git-ignored). Override with `PHISHTRIAGE_DATA_DIR` (see `.env.example`).
+
+## Test
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+python -m tools.corpus_eval      # labelled corpus: bands, false positives/negatives, drift
+```
+
+## Safe handling
+
+- Original bytes are hashed (SHA-256) and never re-serialised.
+- Links are never opened and nothing is fetched; indicators are shown defanged.
+- Email HTML is never rendered; it is shown as escaped source.
+- Attachments are never executed, previewed or stored (metadata and hashes only).
+- Input is bounded: 25 MB, nesting depth 3, 50 attachments, parse timeout. Hitting a limit marks the result incomplete.
+- Original `.eml` retention is OFF by default.
+- SQLite is not encrypted: use full-disk encryption. File deletion is not forensic erasure.
+
+## Layout
+
+`engine/` parsing and findings schema, `database/` SQLAlchemy and repository,
+`reports/` report generation, `config/` settings, logging and rules file,
+`integrations/` and `jobs/` (reserved for Phase 6), `tests/` synthetic fixtures only.

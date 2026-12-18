@@ -1,0 +1,25 @@
+From: Example Shop <news@shop.example.org>
+To: user@example.net
+Subject: Our December picks
+Date: Mon, 30 Nov 2026 09:00:00 +0000
+Return-Path: <bounce-123@esp.example.net>
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+ boundary="===============3956618885385476172=="
+
+--===============3956618885385476172==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Our December picks. View in browser: https://shop.example.org/news/dec
+
+--===============3956618885385476172==
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+<p><a href=3D"https://click.esp.example.net/r/abc">Read more</a></p><img src=
+=3D"https://pix.esp.example.net/o.gif"><a href=3D"https://shop.example.org/un=
+sub">Unsubscribe</a>
+
+--===============3956618885385476172==--

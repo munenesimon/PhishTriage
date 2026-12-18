@@ -1,0 +1,25 @@
+# User data and secrets: never commit
+user_data/
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+!.env.example
+*.eml
+!tests/fixtures/**/*.eml
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# Local run output
+setup_log.txt
+test_results.txt
+run_tests_output.txt

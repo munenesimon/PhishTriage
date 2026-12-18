@@ -1,0 +1,37 @@
+Received: by 2002:a92:bd02:0:0:0:0:0 with SMTP id x2csp123ilh; Mon, 25 Jan
+ 2021 02:00:03 -0800 (PST)
+Received: from localhost (fakemailer.example. [203.0.113.99]) by mx.google.com
+ with ESMTPS id abc123; Mon, 25 Jan 2021 02:00:02 -0800 (PST)
+Received-SPF: fail (google.com: domain of billjobs@microapple.example does not
+ designate 203.0.113.99 as permitted sender)
+Authentication-Results: mx.google.com; spf=fail
+ smtp.mailfrom=billjobs@microapple.example; dkim=none; dmarc=fail
+ header.from=microapple.example
+Received: by localhost (Postfix, from userid 33) id 1A2B3C; Mon, 25 Jan 2021
+ 02:00:01 -0800
+From: Bill <billjobs@microapple.example>
+To: user@example.net
+Subject: A hope to the Ambassador
+Date: Mon, 30 Nov 2026 09:00:00 +0000
+Reply-To: negeja@throwaway.example
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="===============5154315650483733614=="
+
+--===============5154315650483733614==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Greetings. We have abducted your ambassador and he is safe for now. Send us 5=
+ million credits in cash within three days or you will not see him again. Do =
+not contact the authorities. Details are in the attached file.
+
+--===============5154315650483733614==
+Content-Type: application/pdf
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="PuzzleForTheAmbassador.pdf"
+MIME-Version: 1.0
+
+UEsDBBQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+AAAAAAAAAAAAAAA=
+
+--===============5154315650483733614==--

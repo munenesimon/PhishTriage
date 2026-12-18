@@ -1,0 +1,16 @@
+Authentication-Results: mx.example.net; spf=fail smtp.mailfrom=example.com;
+ dkim=pass header.d=example.com
+Received: from out.example.com (out.example.com [203.0.113.5]) by
+ mx.example.net with ESMTPS; Mon, 30 Nov 2026 09:00:01 +0000
+Received: from client ([203.0.113.9]) by out.example.com; Mon, 30 Nov 2026
+ 09:00:00 +0000
+From: Hal <hal@example.com>
+To: user@example.net
+Subject: List digest
+Date: Mon, 30 Nov 2026 09:00:00 +0000
+Return-Path: <list@lists.example.org>
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+MIME-Version: 1.0
+
+Weekly digest. Nothing needed from you.

@@ -1,0 +1,89 @@
+"""Deterministic language indicators. English-language phrases only (a documented limitation).
+
+A single phrase is weak evidence. Each rule class yields at most one finding that lists the phrases
+that triggered it, with surrounding context, so the analyst can judge the wording themselves.
+"""
+from __future__ import annotations
+
+import re
+
+from engine.context import AnalysisContext
+from engine.findings import Category, EvidenceStatus, Finding, Severity
+
+_W = r"[\s\S]{0,%d}"
+
+RULES: list[tuple[str, str, Severity, str, list[str]]] = [
+    ("CNT-001", "Credential or account-verification request", Severity.MEDIUM,
+     "The text asks the reader to supply, confirm or reset credentials or sign-in details.",
+     [r"\b(verify|confirm|validate|update|re-?enter|reset)\b" + _W % 40 + r"\b(password|credentials|log-?in|sign-?in|account details)\b",
+      r"\b(enter|provide|submit|send)\b" + _W % 30 + r"\b(password|username|pin|ssn|social security|card number|cvv|credentials)\b",
+      r"\bsign in to (view|keep|restore|avoid|secure)\b",
+      r"\byour (password|account) (will )?(expire|expires|has expired)\b"]),
+    ("CNT-002", "Payment or bank-detail change request", Severity.MEDIUM,
+     "The text pushes a payment, a bank-detail change or a payment problem, typical of invoice fraud.",
+     [r"\b(change|update|new)\b" + _W % 30 + r"\b(bank|banking|payment|account) (details|information|number|instructions)\b",
+      r"\b(wire transfer|bank transfer|remittance|swift|iban)\b" + _W % 60 + r"\b(urgent|today|immediately|asap)\b",
+      r"\boverdue (invoice|payment)\b", r"\bunpaid invoice\b",
+      r"\bpayment (has been )?(declined|failed|suspended)\b"]),
+    ("CNT-003", "Urgency or account-threat language", Severity.LOW,
+     "The text uses urgency or threats of loss of access to pressure the reader.",
+     [r"\b(urgent(ly)?|immediately|asap|right away|within (24|48) hours|final notice|last warning)\b",
+      r"\b(account|access|mailbox|service)\b" + _W % 30 + r"\b(suspend(ed)?|disabled|terminated|locked|closed|deactivated|restricted)\b",
+      r"\bfailure to (comply|respond|verify)\b", r"\bact now\b"]),
+    ("CNT-004", "Impersonation cue", Severity.LOW,
+     "The text claims to come from an IT/security function or an executive, a common impersonation pattern.",
+     [r"\b(it|it support|help ?desk|security|admin(istrator)?) (team|department|desk)\b",
+      r"\b(ceo|cfo|managing director|chairman)\b" + _W % 40 + r"\b(request|need|urgent|kindly)\b"]),
+    ("CNT-005", "Verification-code or MFA approval request", Severity.MEDIUM,
+     "The text asks the reader to share a one-time code or approve a sign-in, used to defeat multi-factor authentication.",
+     [r"\b(one[- ]time|verification|security|authentication) (code|passcode|pin)\b" + _W % 40 + r"\b(send|share|reply|provide|forward|read)\b",
+      r"\b(send|share|reply with|provide|forward|read (?:out|back)|give|tell)\b" + _W % 30 + r"\b(one[- ]time|verification|security|authentication|login|sign-?in) (code|passcode|pin)\b",
+      r"\b(approve|accept) (the )?(sign-?in|login|push) (request|notification)\b"]),
+    ("CNT-006", "Gift card or cryptocurrency request", Severity.MEDIUM,
+     "The text mentions gift cards or crypto payments, which are hard to trace and common in scams.",
+     [r"\bgift ?cards?\b", r"\b(itunes|google play|steam|amazon) cards?\b",
+      r"\b(bitcoin|btc|usdt|crypto(currency)?) (wallet|payment|transfer)\b"]),
+    ("CNT-008", "Instruction to enable macros or editing", Severity.MEDIUM,
+     "The text tells the reader to enable macros, content or editing, the usual step that lets a malicious document run.",
+     [r"\benable (the )?(macros?|content|editing)\b", r"\bclick (on )?['\"]?enable (macros?|content|editing)\b"]),
+    ("CNT-009", "Extortion or ransom demand", Severity.MEDIUM,
+     "The text demands money under threat (a ransom, a payment in cash or crypto, or a claim to have recorded the reader). "
+     "Wording that merely discusses ransomware or scams is not matched.",
+     [r"\b(send|give|bring|transfer|deliver)\s+(me|us)\b[^.\n]{0,80}\b(bitcoin|btc|ransom|\d[\d,.]*\s*(million|billion|thousand))\b",
+      r"\byou (must|have to|need to)\s+pay\b",
+      r"\b(abducted|kidnapped|hostages?)\b[\s\S]{0,120}\b(ransom|pay|payment)\b",      # may span sentences
+      r"\bi (have|hacked|recorded|installed)\b[^.\n]{0,80}\b(webcam|camera|your (device|computer|phone))\b",
+      r"\bpay\b[^.\n]{0,40}\b(bitcoin|btc)\b[^.\n]{0,40}\b(within|or else|otherwise)\b"]),
+    ("CNT-007", "Prize, refund or advance-fee language", Severity.LOW,
+     "The text promises a prize, inheritance or refund, a common advance-fee or lure pattern.",
+     [r"\b(you (have )?won|lottery|inheritance|beneficiary|unclaimed (funds|prize))\b",
+      r"\bclaim your (prize|reward|refund)\b"]),
+]
+_COMPILED = [(rid, title, sev, why, [re.compile(p, re.IGNORECASE) for p in pats]) for rid, title, sev, why, pats in RULES]
+
+
+def _context(text: str, m: re.Match[str], width: int = 40) -> str:
+    start, end = max(0, m.start() - width), min(len(text), m.end() + width)
+    return " ".join(text[start:end].split())
+
+
+def analyze_content(ctx: AnalysisContext) -> list[Finding]:
+    cap = ctx.det("content", "max_phrase_evidence", 5)
+    out: list[Finding] = []
+    for rule_id, title, sev, why, patterns in _COMPILED:
+        hits: list[dict[str, str]] = []
+        paths: list[str] = []
+        for rec in ctx.parsed.messages:
+            body = "\n".join(p for p in (rec.subject, rec.text_body, rec.html_visible_text) if p)
+            body = body[:200_000]
+            for pat in patterns:
+                for m in pat.finditer(body):
+                    if len(hits) < cap:
+                        hits.append({"phrase": " ".join(m.group(0).split())[:120], "context": _context(body, m)})
+                    if rec.path not in paths:
+                        paths.append(rec.path)
+                    break
+        if hits:
+            out.append(Finding(rule_id, Category.CONTENT, sev, title, why, "body", EvidenceStatus.VERIFIED,
+                               {"matches": hits, "message_paths": paths}, signal_group=f"content-{rule_id}"))
+    return out

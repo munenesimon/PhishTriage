@@ -1,0 +1,19 @@
+Received: by 2002:a92:bd02:0:0:0:0:0 with SMTP id x2csp123ilh; Mon, 25 Jan
+ 2021 02:00:03 -0800 (PST)
+Received: from mail.sender.example (mail.sender.example. [203.0.113.20]) by
+ mx.google.com with ESMTPS id abc123; Mon, 25 Jan 2021 02:00:02 -0800 (PST)
+Received-SPF: pass (google.com: domain of ops@sender.example designates
+ 203.0.113.20 as permitted sender)
+Authentication-Results: mx.google.com; spf=pass smtp.mailfrom=sender.example;
+ dkim=pass header.d=sender.example; dmarc=pass header.from=sender.example
+Received: from localhost (localhost [127.0.0.1]) by mail.sender.example
+ (Postfix) with ESMTP id 1; Mon, 25 Jan 2021 02:00:01 -0800
+From: Ops <ops@sender.example>
+To: user@example.net
+Subject: Rota for next week
+Date: Mon, 30 Nov 2026 09:00:00 +0000
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+MIME-Version: 1.0
+
+Rota attached in the shared drive.

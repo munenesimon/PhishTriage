@@ -1,0 +1,15 @@
+Received: from x (x [198.51.100.7]) by relay.attacker.example with SMTP; Mon,
+ 25 Jan 2021 02:00:09 -0800
+Received: from mail.sender.example (mail.sender.example. [203.0.113.20]) by
+ mx.google.com with ESMTPS id abc; Mon, 25 Jan 2021 02:00:02 -0800
+Authentication-Results: mx.google.com; spf=pass; dkim=pass; dmarc=pass
+From: Microsoft 365 Support <no-reply@micros0ft-support.example>
+To: user@example.net
+Subject: Action required: verify your password
+Date: Mon, 30 Nov 2026 09:00:00 +0000
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+Verify your password now or your account will be suspended: https://micros0ft=
+-support.example/verify

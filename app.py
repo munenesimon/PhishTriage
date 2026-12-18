@@ -1,0 +1,743 @@
+"""PhishTriage: local Streamlit UI.
+
+Security notes
+* Bound to 127.0.0.1 via .streamlit/config.toml.
+* Email-derived text is shown ONLY via st.text / st.code / st.dataframe, never via
+  st.markdown/st.write or unsafe_allow_html, so message content cannot inject markup.
+  (Headings use only constants and values produced by this program, such as risk bands.)
+* Nothing is fetched or opened: URLs are displayed defanged. Optional DNS and threat-intelligence integrations can make
+  network requests only when explicitly enabled; the IP Locator and GeoIP lookups are offline. ZIP inspection runs in a
+  separate restricted process, which is not a full operating-system sandbox.
+"""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+import streamlit as st
+
+from config.logging_setup import setup_logging
+from config.secrets import SecretStore, SecretStoreError
+from config.settings import APP_VERSION, Settings, load_settings
+from config.user_config import UserConfig, load_user_config, save_user_config
+from database.repository import Repository, RestoreError
+from engine.defang import defang, defang_text, md_escape
+from engine.dkim_check import dkim_available
+from engine.ip_intelligence import GeoIP, clean_path, geo_text, locate_all, row_network, row_place
+from engine.pipeline import IngestError, analyze_eml
+from engine.risk_scoring import score_text
+from integrations.findings import freshness_summary, result_age
+from integrations.base import ProviderError
+from integrations.manager import build_plan
+from integrations.registry import PROVIDER_CLASSES, build_providers
+from jobs.worker import get_worker
+from reports.exports import ExportError, export_json, export_pdf
+
+st.set_page_config(page_title="PhishTriage", page_icon="🎣", layout="wide")
+
+BAND_LABEL = {"low": "LOW", "medium": "MEDIUM", "high": "HIGH", "inconclusive": "INCONCLUSIVE"}
+
+
+TABLE_CSS = """<style>
+[data-testid="stTable"] td, [data-testid="stTable"] th { vertical-align: top; }
+[data-testid="stTable"] td *, [data-testid="stTable"] th * { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; max-width: none !important; }
+</style>"""
+
+
+def show_table(rows, **_ignored) -> None:
+    """Read-only tables wrap their text onto as many lines as needed, so no cell content is cut off.
+
+    SECURITY: st.table renders each cell as Markdown, so every value is escaped first (see md_escape)."""
+    st.table([{k: md_escape(v) for k, v in row.items()} for row in rows], hide_index=True)
+
+
+def secret_store(settings: Settings) -> SecretStore:
+    return SecretStore(settings.data_dir, use_default_keyring=os.environ.get("PHISHTRIAGE_SECRETS_BACKEND") != "file")
+
+
+def _save_key(name: str, settings: Settings) -> None:
+    """Button callback: store the key, then empty the password field so it never lingers in the page."""
+    try:
+        secret_store(settings).set(name, st.session_state.get(f"key_{name}", ""))
+        st.session_state[f"flash_{name}"] = ("ok", "Key saved.")
+    except SecretStoreError as exc:
+        st.session_state[f"flash_{name}"] = ("err", str(exc))
+    st.session_state[f"key_{name}"] = ""
+
+
+@st.cache_resource
+def get_services() -> tuple[Settings, Repository]:
+    settings = load_settings()
+    settings.ensure_dirs()
+    setup_logging(settings.logs_dir)
+    repo = Repository(settings)
+    if not os.environ.get("PHISHTRIAGE_DISABLE_WORKER"):
+        # One background worker per process (st.cache_resource survives Streamlit reruns)
+        get_worker(settings, repo, lambda user: build_providers(user, secret_store(settings)))
+    return settings, repo
+
+
+def show_text(label: str, value: str) -> None:
+    st.caption(label)
+    st.text(value if value else "(none)")
+
+
+def addr_rows(addrs: list[dict]) -> list[dict]:
+    return [{"display name": a["display_name"], "address": a["address"], "domain": a["domain"]} for a in addrs]
+
+
+def band_banner(a: dict) -> None:
+    band = a["risk_band"]
+    text = f"Risk: {BAND_LABEL[band]}   |   {score_text(a)}   |   Confidence: {a['confidence'].upper()}"
+    {"low": st.success, "medium": st.warning, "high": st.error, "inconclusive": st.info}[band](text)
+
+
+def lookup_status(report: dict) -> str:
+    """One line so a score is never compared without knowing whether external lookups contributed."""
+    results = report.get("provider_results") or []
+    if not results:
+        return ("External lookups: not run for this investigation (start them from the Enrichment tab). "
+                "The score uses local evidence only.")
+    usable = [o for o in results if o.get("verdict") in ("malicious", "suspicious", "clean")]
+    providers = sorted({o["provider"] for o in results})
+    return (f"External lookups: {len(results)} result(s) from {', '.join(providers)}; {len(usable)} with a usable verdict; "
+            f"{freshness_summary(results)}. They are included in the score.")
+
+
+def render_assessment(report: dict) -> None:
+    a = report["assessment"]
+    if a.get("status") != "assessed":
+        st.info("This investigation has not been assessed.")
+        return
+    band_banner(a)
+    st.text(lookup_status(report))
+    st.text(a["rationale"])
+    st.caption("Why this confidence level")
+    for r in a["confidence_reasons"]:
+        st.text(f"- {r}")
+    st.caption("Score contributions (every point is traceable to a finding)")
+    show_table([{"rule": c["rule_id"], "evidence": c["evidence_ref"], "weight": c["weight"],
+                   "counted": c["counted_points"], "note": c["note"]} for c in a["contributions"]],
+                 hide_index=True, width="stretch")
+    for line in a["caps_applied"]:
+        st.text(f"Cap applied: {line}")
+    st.caption("Recommended actions")
+    for line in a["recommended_actions"]:
+        st.text(f"- {line}")
+
+
+def render_authentication(report: dict) -> None:
+    auth = report.get("authentication") or {}
+    st.caption("Only results tied to a trusted receiving system, or verified locally, count as verified. "
+               "Everything else is unverified and is not scored.")
+    show_table([{"check": m.upper(), "status": auth.get(m, {}).get("status", "unavailable"),
+                   "result": auth.get(m, {}).get("result") or "-", "source": auth.get(m, {}).get("source") or "-"}
+                  for m in ("spf", "dkim", "dmarc")], hide_index=True, width="stretch")
+    dl = auth.get("dkim_local")
+    if dl:
+        st.caption("Local DKIM verification")
+        st.text(f"Status: {dl['status']}. {dl.get('note', '')}")
+        if dl.get("signatures"):
+            show_table(dl["signatures"], hide_index=True, width="stretch")
+        if dl.get("dns_queries"):
+            st.text("DNS names queried: " + ", ".join(dl["dns_queries"]))
+    for h in auth.get("headers", []):
+        st.caption(f"Authentication-Results from {h['authserv_id'] or '(unknown)'}: "
+                   f"{'TRUSTED' if h['trusted'] else 'UNVERIFIED'} ({h['reason']})")
+        st.code(h["raw"], language=None)
+
+
+def render_exports(report: dict, settings: Settings, repo: Repository) -> None:
+    ref = report["investigation"]["reference"]
+    st.caption("Exports are saved under your data directory and removed when you delete the investigation.")
+    kinds = {
+        "pdf": ("PDF report (indicators defanged)", lambda: export_pdf(repo, settings, ref)),
+        "pdf_red": ("PDF, redacted for sharing", lambda: export_pdf(repo, settings, ref, redacted=True)),
+        "json_red": ("JSON, redacted for sharing", lambda: export_json(repo, settings, ref, redacted=True)),
+    }
+    cols = st.columns(len(kinds))
+    for col, (key, (label, fn)) in zip(cols, kinds.items()):
+        with col:
+            if st.button(label, key=f"gen_{key}_{ref}"):
+                try:
+                    st.session_state[f"export_{key}_{ref}"] = str(fn())
+                except (ExportError, OSError) as exc:
+                    st.error(str(exc))
+            path = st.session_state.get(f"export_{key}_{ref}")
+            if path and Path(path).exists():
+                st.download_button("Download " + Path(path).name, Path(path).read_bytes(), file_name=Path(path).name,
+                                   key=f"dl_{key}_{ref}", mime="application/pdf" if path.endswith(".pdf") else "application/json")
+    with st.expander("Analyst raw-indicator PDF (live URLs as plain text)"):
+        st.warning("This PDF shows indicators without defanging. Never click or paste them into a normal browser.")
+        if st.checkbox("I understand", key=f"raw_ok_{ref}") and st.button("Create raw-indicator PDF", key=f"gen_raw_{ref}"):
+            st.session_state[f"export_raw_{ref}"] = str(export_pdf(repo, settings, ref, raw_indicators=True))
+        p = st.session_state.get(f"export_raw_{ref}")
+        if p and Path(p).exists():
+            st.download_button("Download " + Path(p).name, Path(p).read_bytes(), file_name=Path(p).name, key=f"dl_raw_{ref}", mime="application/pdf")
+    st.caption("Redaction is best effort: bodies removed, email names and local parts masked, URL query values and tokens masked. "
+               "Review before sharing.")
+
+
+ACTIVE_STATES = ("pending", "running")
+
+
+def job_panel(repo: Repository, inv_id: int) -> None:
+    job = repo.latest_job(inv_id)
+    if job is None:
+        return
+    st.caption("Latest lookup job")
+    st.text(f"Status: {job['status']}   ({job['progress_done']}/{job['progress_total']} lookups)")
+    if job["progress_total"]:
+        st.progress(min(1.0, job["progress_done"] / job["progress_total"]))
+    if job["error"]:
+        st.error(job["error"])
+    summ = job.get("summary") or {}
+    if summ:
+        st.text(f"Live: {summ.get('live', 0)}, from cache: {summ.get('cache_hits', 0)}, errors: {summ.get('errors', 0)}"
+                + (f", stopped early: {summ['halted']}" if summ.get("halted") else ""))
+    if job["status"] in ACTIVE_STATES and st.button("Cancel lookups", key=f"cancel_{job['id']}"):
+        repo.request_cancel(job["id"])
+    seen = st.session_state.get(f"jobstate_{job['id']}")
+    st.session_state[f"jobstate_{job['id']}"] = job["status"]
+    if seen in ACTIVE_STATES and job["status"] not in ACTIVE_STATES:
+        st.rerun()          # refresh the whole page so the new assessment is shown
+
+
+def render_enrichment(report: dict, settings: Settings, repo: Repository) -> None:
+    inv_id, ref = report["investigation"]["id"], report["investigation"]["reference"]
+    user = load_user_config(settings.data_dir)
+    providers, unavailable = build_providers(user, secret_store(settings))
+    st.caption("External lookups are optional and off by default. Nothing is sent until you confirm below. "
+               "A result of 'unknown' means the provider had no usable answer; it is NOT the same as clean.")
+    for name, why in unavailable.items():
+        st.warning(f"{PROVIDER_CLASSES[name].display_name}: {why}. Fix this in Settings.")
+    job = repo.latest_job(inv_id)
+    active = bool(job and job["status"] in ACTIVE_STATES)
+
+    if not providers:
+        st.info("No lookup providers are ready. Enable one and add its API key in Settings, then come back.")
+    else:
+        send_urls = st.checkbox("Also send full URLs (they can contain private tokens or personal data)", False, key=f"urls_{ref}")
+        if send_urls:
+            st.warning("Full URLs, including query strings, will be sent to the providers below. Only continue if you are sure "
+                       "they contain nothing private.")
+        plan = build_plan(report, user, providers, send_urls=send_urls)
+        disclosure = plan.disclosure()
+        if disclosure:
+            st.subheader("What will leave this computer")
+            for name, rows in disclosure.items():
+                st.text(f"{PROVIDER_CLASSES[name].display_name}: {len(rows)} lookup(s)")
+            show_table([{"provider": PROVIDER_CLASSES[i.provider].display_name, "type": i.indicator_type,
+                           "indicator (defanged)": defang(i.indicator)} for i in plan.items], hide_index=True, width="stretch")
+            with st.expander("Exact values that will be sent"):
+                for i in plan.items:
+                    st.code(f"{i.provider}  {i.indicator_type}  {i.indicator}", language=None)
+            st.text("Never sent: file contents, message text, recipient addresses, your own domains, private IPs.")
+            names = ", ".join(PROVIDER_CLASSES[n].display_name for n in disclosure)
+            ok = st.checkbox(f"I understand these indicators will be sent to {names}", key=f"consent_{ref}")
+            if st.button("Start lookups", type="primary", disabled=not ok or active, key=f"start_{ref}"):
+                try:
+                    repo.create_job(inv_id, plan.to_dict())
+                    st.rerun()
+                except ValueError as exc:
+                    st.error(str(exc))
+        else:
+            st.text("Nothing eligible to look up with the enabled providers.")
+        if plan.skipped:
+            with st.expander(f"Not sent ({len(plan.skipped)})"):
+                show_table([{"type": s["type"], "indicator": defang(s["indicator"]) if s["type"] != "file_hash" else s["indicator"],
+                               "reason": s["reason"]} for s in plan.skipped], hide_index=True, width="stretch")
+
+    if job:
+        (st.fragment(run_every=2)(job_panel) if active else job_panel)(repo, inv_id)
+
+    results = report.get("provider_results") or []
+    if results:
+        st.subheader("Provider results")
+        show_table([{"provider": o["provider"], "type": o["indicator_type"], "indicator (defanged)": defang(o["indicator"]),
+                       "verdict": o["verdict"], "detections": o.get("detections"), "provider confidence": o.get("confidence"),
+                       "checked (UTC)": o["checked_at"][:19], "age now": result_age(o["checked_at"]),
+                       "source": "cache" if o.get("cache_status") == "cache" else "live",
+                       "error": (o.get("error") or {}).get("message", ""), "reference": o.get("reference") or ""}
+                      for o in results], hide_index=True, width="stretch")
+        st.caption("Cached results keep their original check time; 'age now' shows how old each answer is. "
+                   "Conflicting verdicts are kept side by side, never averaged.")
+
+
+def render_inspection(report: dict) -> None:
+    ins = report.get("inspection") or {}
+    if not ins.get("enabled"):
+        if any(a["detected_type"].startswith("zip") or a["detected_type"] == "pdf" for a in report["message"]["attachments"]):
+            st.info("This message has a PDF or ZIP-type attachment. Contents inspection is off: turn it on in Settings and analyse "
+                    "the file again. Files are opened in memory in a separate restricted process; nothing is extracted, "
+                    "rendered or run.")
+        return
+    st.subheader("Attachment contents (static inspection)")
+    st.caption("Opened in memory in a separate restricted process. Nothing was extracted to disk or executed.")
+    for ref, r in ins["results"].items():
+        st.text(f"{ref}  {r.get('filename', '')}: {r['status']}")
+        for n in r["notes"]:
+            st.text(f"  note: {n}")
+        arch = r.get("archive") or {}
+        if arch and r.get("format") != "pdf":
+            st.text(f"  members: {arch.get('members', 0)}, largest compression ratio: {arch.get('max_ratio', 0)}, "
+                    f"encrypted: {arch.get('encrypted_members', 0)}, bytes read: {arch.get('bytes_read', 0)}")
+        for m in r["members"]:
+            if m.get("pdf"):
+                st.text("  " + pdf_summary(m))
+        if r["members"]:
+            show_table([{"member": m["path"], "type": m["detected_type"] or "-", "size": m["size"],
+                           "ratio": m["ratio"], "flags": ", ".join(m["flags"] + m["content_flags"]),
+                           "script markers": ", ".join(m["script_markers"]), "read": m["read"],
+                           "sha256": m["sha256"] or ""} for m in r["members"]], hide_index=True, width="stretch")
+            if r["members_omitted"]:
+                st.text(f"  ... {r['members_omitted']} more member(s) not listed")
+        office = r.get("office") or {}
+        md = office.get("metadata") or {}
+        if md:
+            st.caption("Document properties (as written by whoever created the file; easily forged)")
+            show_table([{"property": k.replace("_", " "), "value": v} for k, v in md.items()], hide_index=True, width="stretch")
+        for label, key in (("Hidden sheets", "hidden_sheets"), ("Very hidden sheets", "very_hidden_sheets"),
+                           ("Excel 4.0 macro sheets", "macro_sheets")):
+            if office.get(key):
+                st.text(f"  {label}: {', '.join(office[key])}")
+        if office.get("external_links"):
+            st.text("  External workbook links: " + ", ".join(defang(u) for u in office["external_links"]))
+        if office.get("risky_formulas"):
+            st.caption("Formulas that reach outside the workbook (shown as text; never evaluated)")
+            show_table([{"function": f["function"], "formula": defang_text(f["formula"])} for f in office["risky_formulas"]],
+                         hide_index=True, width="stretch")
+        if office.get("hidden_content"):
+            st.caption("Text a reader of the document would not see")
+            show_table([{"where": h["where"], "technique": h["technique"], "text (defanged)": defang_text(h["text"])}
+                          for h in office["hidden_content"]], hide_index=True, width="stretch")
+        render_decoded([(m["path"], d) for m in r["members"] for d in (m.get("decoded") or [])], ref)
+        iocs = r.get("iocs") or {}
+        if any(iocs.get(k) for k in iocs):
+            st.caption("Indicators found inside the attachment (defanged)")
+            show_table([{"type": k, "value": defang(v)} for k in ("urls", "domains", "ips", "emails") for v in iocs.get(k, [])],
+                         hide_index=True, width="stretch")
+
+
+def pdf_summary(m: dict) -> str:
+    """One line describing a parsed PDF (pages, encryption, scans, fonts that could not be read, embedded files)."""
+    p = m["pdf"]
+    parts = [f"PDF {m['path']}: {p['pages']} page(s)"]
+    if p["encrypted"]:
+        parts.append("encrypted (text not examined)")
+    if p["ocr_pages"]:
+        parts.append("invisible OCR text over scanned images on page(s) " + ", ".join(map(str, p["ocr_pages"][:10]))
+                     + " (normal for searchable scans; not counted as hidden)")
+    if p["unreadable_glyphs"]:
+        parts.append(f"{p['unreadable_glyphs']} character(s) in fonts without a Unicode map could not be read")
+    for e in p["embedded"]:
+        parts.append(f"embedded file: {e['type']}, {e['size']} bytes, sha256 {e['sha256'] or '-'}")
+    return "; ".join(parts)
+
+
+def located_ips(report: dict, settings: Settings) -> tuple[list[dict], list[str], bool]:
+    """Every extracted IP run through the offline locator automatically. Returns (rows, notes, database configured)."""
+    cfg = load_user_config(settings.data_dir)
+    with GeoIP(cfg.geoip_city_db, cfg.geoip_asn_db) as geo:
+        rows, notes = locate_all(report, geo if geo.configured else None)
+        return rows, notes, geo.configured
+
+
+def render_ip_table(report: dict, settings: Settings) -> None:
+    rows, notes, configured = located_ips(report, settings)
+    st.caption("IP addresses, located automatically (offline; nothing is sent anywhere; not used in scoring)")
+    if not rows:
+        st.text("No IP addresses were extracted from this message.")
+        return
+    show_table([{"ip (defanged)": defang(r["ip"]), "scope": r["scope"], "found in": ", ".join(r["found_in"]),
+                   "network (country / AS)": row_network(r), "approx. place": row_place(r), "note": r["note"]}
+                  for r in rows], hide_index=True, width="stretch")
+    for n in notes:
+        st.warning(n)
+    if not configured and any(r["public"] for r in rows):
+        st.caption("Add GeoLite2 City/ASN files in Settings to see country, place and network owner for public addresses.")
+
+
+def render_decoded(items: list[tuple[str, dict]], key: str) -> None:
+    """Decoded base64: a table, then each readable result as defanged text (shown, never executed or fetched)."""
+    if not items:
+        return
+    st.caption("Encoded (base64) content decoded in memory")
+    show_table([{"where": w, "decoded type": d["type"], "size": d["size"], "script markers": ", ".join(d.get("script_markers", [])),
+                   "indicators found": d.get("indicators", 0), "sha256": d.get("sha256") or ""} for w, d in items],
+                 hide_index=True, width="stretch")
+    for n, (w, d) in enumerate(items):
+        if d.get("text"):
+            with st.expander(f"Decoded text {n + 1}: {w} ({d['size']} bytes)"):
+                st.caption("Links, addresses and IPs are defanged. Treat this as hostile content.")
+                st.code(defang_text(d["text"]), language=None)
+
+
+def render_hidden_message(report: dict) -> None:
+    hc = report.get("hidden_content") or {}
+    hidden, inv, dec = hc.get("hidden_text", []), hc.get("invisible_chars", []), hc.get("decoded", [])
+    st.caption("Hidden and encoded text in the message")
+    if not (hidden or inv or dec):
+        st.text("None found: no hidden HTML text, invisible characters or decodable base64 in the message.")
+        return
+    if hidden:
+        show_table([{"where": h["where"], "technique": h["technique"], "characters": h["chars"], "text (defanged)": defang_text(h["text"])}
+                      for h in hidden], hide_index=True, width="stretch")
+    for i in inv:
+        st.text(f"Invisible characters in the {i['where']}: " + ", ".join(f"{k} x{v}" for k, v in i["counts"].items())
+                + (f" ({i['splits_words']} splitting words)" if i["splits_words"] else ""))
+    render_decoded([(d["where"], d) for d in dec], "msg")
+
+
+def render_report(report: dict, settings: Settings, repo: Repository) -> None:
+    inv, msg = report["investigation"], report["message"]
+    top = msg["messages"][0]
+
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        show_text("Reference", inv["reference"])
+    with c2:
+        show_text("Message SHA-256", inv["message_sha256"])
+    with c3:
+        show_text("Rules version", inv["rules_version"])
+    if msg["incomplete"]:
+        st.warning("Parsing limits were reached: analysis is incomplete and the result is treated as unknown where appropriate.")
+
+    tabs = st.tabs(["Assessment", "Findings", "Enrichment", "Authentication", "Observations", "Indicators", "Attachments", "Exports", "Raw JSON"])
+    with tabs[0]:
+        render_assessment(report)
+    with tabs[2]:
+        render_enrichment(report, settings, repo)
+    with tabs[1]:
+        if report["findings"]:
+            show_table([{"rule": f["rule_id"], "severity": f["severity"], "evidence": f["evidence_status"],
+                           "title": f["title"], "rationale": f["rationale"], "ref": f["evidence_ref"]}
+                          for f in report["findings"]], hide_index=True, width="stretch")
+            with st.expander("Evidence detail"):
+                for f in report["findings"]:
+                    if f["evidence"]:
+                        st.caption(f"{f['rule_id']} ({f['evidence_ref']})")
+                        st.code(json.dumps(f["evidence"], indent=2, ensure_ascii=True)[:4000], language="json")
+        else:
+            st.text("No findings recorded.")
+    with tabs[3]:
+        render_authentication(report)
+    with tabs[4]:
+        show_text("Subject", top["subject"])
+        show_text("Date", top["date"])
+        show_text("Message-ID", top["message_id"])
+        for title, key in (("From", "from"), ("Reply-To", "reply_to"), ("Return-Path", "return_path"),
+                           ("Sender", "sender"), ("To", "to"), ("Cc", "cc")):
+            if top[key]:
+                st.caption(title)
+                show_table(addr_rows(top[key]), hide_index=True, width="stretch")
+        st.caption("Received chain (most recent hop first)")
+        for hop in top["received"]:
+            st.code(hop, language=None)
+        if len(msg["messages"]) > 1:
+            st.caption(f"Nested messages: {len(msg['messages']) - 1}")
+            show_table([{"path": m["path"], "depth": m["depth"], "subject": m["subject"],
+                           "from": ", ".join(x["address"] for x in m["from"])} for m in msg["messages"][1:]],
+                         hide_index=True, width="stretch")
+        render_hidden_message(report)
+        with st.expander("Message body (shown as escaped text; HTML is never rendered)"):
+            st.caption("Plain text part")
+            st.code(top["text_body"]["text"] or "(none)", language=None)
+            st.caption("HTML part, source")
+            st.code(top["html_source"]["text"] or "(none)", language=None)
+        for w in msg["warnings"]:
+            st.text(f"Parsing note: {w}")
+    with tabs[5]:
+        st.caption("Indicators are defanged. Nothing is opened or fetched.")
+        show_table([{"ref": u["ref"], "url (defanged)": u["defanged"], "sources": ", ".join(u["sources"]),
+                       "link text": " | ".join(u["anchor_texts"]), "seen": u["count"]} for u in msg["urls"]],
+                     hide_index=True, width="stretch")
+        st.caption("Domains")
+        show_table([{"domain (defanged)": d} for d in msg["domains_defanged"]], hide_index=True, width="stretch")
+        render_ip_table(report, settings)
+        if msg.get("relays"):
+            st.caption("Mail relays from the Received chain (hop 1 = most recent, added by the receiving side)")
+            show_table([{"hop": r["hop"], "from (as announced)": defang(r["from_host"]) if r["from_host"] else "",
+                           "reverse DNS": defang(r["rdns"]) if r["rdns"] else "", "ip": defang(r["ip"]) if r["ip"] else "",
+                           "network (country / AS)": geo_text(r.get("geo")), "received by": defang(r["by_host"])}
+                          for r in msg["relays"]], hide_index=True, width="stretch")
+    with tabs[6]:
+        show_table([{"ref": x["ref"], "filename": x["filename"], "declared type": x["declared_mime"],
+                       "detected type": x["detected_type"], "size": x["size"], "sha256": x["sha256"],
+                       "flags": ", ".join(x["filename_flags"] + x.get("content_flags", [])), "note": x["note"]}
+                      for x in msg["attachments"]], hide_index=True, width="stretch")
+        st.caption("Attachments are never run or stored. Archive contents are examined only if you enabled inspection.")
+        render_inspection(report)
+    with tabs[7]:
+        render_exports(report, settings, repo)
+    with tabs[8]:
+        text = json.dumps(report, indent=2, ensure_ascii=False)
+        st.download_button("Download full JSON report", text, file_name=f"{inv['reference']}.json", mime="application/json")
+        st.code(text[:50_000], language="json")
+    st.caption("Limitations")
+    for line in report["limitations"]:
+        st.text(f"- {line}")
+
+
+def page_analyze(settings: Settings, repo: Repository) -> None:
+    st.write("Upload the **original** `.eml` (do not forward it). Nothing leaves this device unless you enable lookups in Settings.")
+    up = st.file_uploader("Email file", type=["eml"], accept_multiple_files=False)
+    if up is not None and st.button("Analyse", type="primary"):
+        try:
+            with st.spinner("Analysing..."):
+                result = analyze_eml(up.getvalue(), up.name, settings, repo)
+            st.session_state["current"] = result.reference
+        except IngestError as exc:
+            st.error(str(exc))
+        except Exception:
+            st.error("Unexpected error while analysing this file. Details were written to the log.")
+    ref = st.session_state.get("current")
+    if ref:
+        report = repo.get_by_reference(ref)
+        if report:
+            render_report(report, settings, repo)
+
+
+def show_deletion(out) -> None:
+    if out.deleted:
+        st.success(f"Deleted {len(out.deleted)} investigation(s), {out.files_removed} file(s).")
+    for err in out.file_errors:
+        st.error(err)
+    if out.kept:
+        st.warning("These were NOT deleted because a file could not be removed: " + ", ".join(out.kept))
+
+
+def page_history(settings: Settings, repo: Repository) -> None:
+    c1, c2 = st.columns([3, 1])
+    with c1:
+        term = st.text_input("Search (reference, subject, sender, hash, URL, domain, IP, attachment)")
+    with c2:
+        band = st.selectbox("Risk band", ["any", "high", "medium", "low", "inconclusive"])
+    rows = [r for r in repo.list(term or None, limit=300) if band == "any" or r.risk_band == band]
+    st.text(f"{len(rows)} investigation(s) shown, {repo.count()} total")
+    if not rows:
+        return
+    table = st.dataframe(
+        [{"reference": r.reference, "created": r.created_at.strftime("%Y-%m-%d %H:%M"), "subject": r.subject,
+          "from": r.from_address, "risk": r.risk_band or "not assessed", "score": r.risk_score,
+          "confidence": r.confidence or "-"} for r in rows],
+        hide_index=True, width="stretch", on_select="rerun", selection_mode="multi-row", key="history_table")
+    chosen = [rows[i].reference for i in table.selection.rows]
+    c1, c2 = st.columns(2)
+    with c1:
+        if len(chosen) == 1 and st.button("Open selected"):
+            st.session_state["current"] = chosen[0]
+            st.session_state["flash"] = f"Opened {chosen[0]}. Switch to the Analyse tab to view it."
+    with c2:
+        confirm = st.checkbox(f"I understand: delete {len(chosen)} selected investigation(s) and their saved files", disabled=not chosen)
+        if chosen and confirm and st.button("Delete selected"):
+            show_deletion(repo.delete(chosen))
+    if st.session_state.get("flash"):
+        st.info(st.session_state.pop("flash"))
+
+
+def lines(text: str) -> list[str]:
+    return [l.strip().lower() for l in text.splitlines() if l.strip()]
+
+
+def page_settings(settings: Settings, repo: Repository) -> None:
+    st.text(f"PhishTriage {APP_VERSION}")
+    show_text("Data directory (set PHISHTRIAGE_DATA_DIR to change)", str(settings.data_dir.resolve()))
+    show_text("Original .eml retention", "ON" if settings.retain_original_eml else "OFF (default)")
+    st.text(f"Limits: {settings.limits.max_eml_bytes // (1024 * 1024)} MB file, nesting depth "
+            f"{settings.limits.max_nesting_depth}, {settings.limits.max_attachments} attachments")
+
+    st.divider()
+    st.subheader("Analysis settings")
+    cfg = load_user_config(settings.data_dir)
+    trusted = st.text_area("Trusted receiving systems (authserv-ids, one per line)", "\n".join(cfg.trusted_authserv_ids),
+                           help="Authentication-Results headers are only treated as verified when they come from one of "
+                                "these systems and the Received chain supports it. Leave empty to treat all as unverified.")
+    own = st.text_area("Your own domains (one per line): lookalikes of these are rated higher", "\n".join(cfg.own_domains))
+    extra = st.text_area("Extra brands to watch for lookalikes (domains, one per line)", "\n".join(cfg.extra_watchlist))
+    st.caption("Network access for analysis (off by default)")
+    dns = st.checkbox("Allow DNS lookups", cfg.dns_lookups_enabled,
+                      help="Needed for local DKIM verification. Reveals the signing domain to your DNS resolver.")
+    dk = st.checkbox("Verify DKIM signatures locally", cfg.local_dkim_enabled,
+                     disabled=not dkim_available(), help="Uses the optional dkimpy package. Requires DNS lookups.")
+    if not dkim_available():
+        st.text("dkimpy is not installed, so local DKIM verification is unavailable.")
+    insp = st.checkbox("Inspect the contents of PDF and ZIP-type attachments", cfg.inspect_attachments,
+                       help="Reads PDFs, archives and Office files in a separate restricted process with time and size limits. "
+                            "Nothing is rendered or run. This is not a full OS sandbox. Applies to files you analyse from now on.")
+    if dk and not dns:
+        st.warning("Local DKIM verification only runs when DNS lookups are also allowed.")
+    if st.button("Save analysis settings"):
+        cfg.trusted_authserv_ids, cfg.own_domains, cfg.extra_watchlist = lines(trusted), lines(own), lines(extra)
+        cfg.dns_lookups_enabled, cfg.local_dkim_enabled, cfg.inspect_attachments = dns, dk, insp
+        save_user_config(settings.data_dir, cfg)
+        st.success("Saved. New investigations will use these settings.")
+
+    st.divider()
+    st.subheader("Offline IP geolocation (optional)")
+    st.caption("Point these at GeoLite2 .mmdb files you downloaded yourself under MaxMind's terms (they are not bundled). "
+               "Lookups are local; nothing is sent anywhere. Results are shown as context only and never scored.")
+    gcfg = load_user_config(settings.data_dir)
+    gcity = st.text_input("GeoLite2 City database (.mmdb)", gcfg.geoip_city_db, key="geoip_city")
+    gasn = st.text_input("GeoLite2 ASN database (.mmdb)", gcfg.geoip_asn_db, key="geoip_asn")
+    if st.button("Save paths and check", key="geoip_save"):
+        gcfg.geoip_city_db, gcfg.geoip_asn_db = clean_path(gcity), clean_path(gasn)
+        save_user_config(settings.data_dir, gcfg)
+        with GeoIP(gcfg.geoip_city_db, gcfg.geoip_asn_db) as geo:
+            status = geo.status()
+        if not geo.configured:
+            st.info("No databases configured. IP lookups will only classify the address.")
+        for kind, info in status.items():
+            if not info["configured"]:
+                continue
+            if info["ok"]:
+                st.success(f"{kind.upper() if kind == 'asn' else kind.capitalize()} database OK: {info['file']}"
+                           + (f" (built {info['built']}, {info['age_days']} days ago" + ("; consider updating)" if info["stale"] else ")") if "built" in info else ""))
+            else:
+                st.error(info["message"])
+    st.divider()
+    st.subheader("Threat-intelligence providers (optional)")
+    st.caption("Lookups are always opt-in per investigation and show exactly what will be sent. Free tiers and terms can "
+               "change: check each provider's current terms. Your own key does not override a provider's restrictions.")
+    store = secret_store(settings)
+    st.text(f"API keys are stored in: {store.backend_name}")
+    if not store.is_secure_backend:
+        st.warning("No operating-system credential store is available, so keys are kept in a local file that is not encrypted.")
+    cfg = load_user_config(settings.data_dir)
+    changed = False
+    for name, cls in PROVIDER_CLASSES.items():
+        st.markdown(f"**{cls.display_name}**")
+        enabled = st.checkbox(f"Enable {cls.display_name}", cfg.providers_enabled.get(name, False), key=f"en_{name}")
+        if enabled != cfg.providers_enabled.get(name, False):
+            cfg.providers_enabled[name] = enabled
+            changed = True
+        st.text("API key: " + ("stored" if store.has(name) else "not set"))
+        st.text_input(f"{cls.display_name} API key", type="password", key=f"key_{name}", placeholder="paste key, then press Save key")
+        c1, c2, c3 = st.columns(3)
+        with c1:
+            st.button("Save key", key=f"save_key_{name}", on_click=_save_key, args=(name, settings))
+            flash = st.session_state.pop(f"flash_{name}", None)
+            if flash:
+                (st.success if flash[0] == "ok" else st.error)(flash[1])
+        with c2:
+            if st.button("Remove key", key=f"rm_key_{name}"):
+                try:
+                    store.delete(name)
+                    st.success("Key removed.")
+                except SecretStoreError as exc:
+                    st.error(str(exc))
+        with c3:
+            if st.button("Test key", key=f"test_key_{name}", help="Sends the public address 8.8.8.8 to the provider to check the key."):
+                try:
+                    key = store.get(name)
+                    if not key:
+                        st.error("Save a key first.")
+                    else:
+                        cls(key).validate_key()
+                        st.success("The provider accepted the key.")
+                except (ProviderError, SecretStoreError) as exc:
+                    st.error(str(exc))
+    if changed:
+        save_user_config(settings.data_dir, cfg)
+        st.success("Provider settings saved.")
+    if st.button("Clear lookup cache", help="Forget saved provider answers so the next lookup asks the provider again."):
+        st.success(f"Cleared {repo.clear_cache()} cached result(s).")
+
+    st.divider()
+    st.subheader("Storage and backup")
+    st.text("SQLite is not encrypted. Use full-disk encryption (BitLocker or LUKS).\n"
+            "Deleting files is not guaranteed forensic erasure (SSD wear levelling, snapshots, backups).")
+    name = st.text_input("Backup file name", value="phishtriage-backup.db")
+    if st.button("Create database backup"):
+        try:
+            dest = repo.backup(settings.data_dir / "backups" / Path(name).name)
+            st.success(f"Backup written to {dest}")
+        except FileExistsError:
+            st.error("A backup with that name already exists.")
+    up = st.file_uploader("Restore from a backup (.db)", type=["db"], key="restore_up")
+    if up is not None:
+        st.warning("Restoring replaces the current database. A safety backup of the current one is made first. "
+                   "Saved report files are not part of a database backup.")
+        if st.checkbox("I understand, restore this backup") and st.button("Restore"):
+            tmp = settings.temp_dir / "restore-upload.db"
+            try:
+                tmp.write_bytes(up.getvalue())
+                info = repo.restore(tmp)
+                st.success(f"Restored {info['restored_investigations']} investigation(s). Previous database saved to {info['pre_restore_backup']}")
+            except RestoreError as exc:
+                st.error(str(exc))
+            finally:
+                tmp.unlink(missing_ok=True)
+    st.divider()
+    st.caption("Delete everything")
+    typed = st.text_input("Type DELETE ALL to enable", key="delall")
+    if st.button("Delete all investigations", disabled=typed != "DELETE ALL"):
+        show_deletion(repo.delete_all())
+
+
+def page_ip_locator(settings: Settings, repo: Repository) -> None:
+    st.write("Classify IPv4 and IPv6 addresses and, optionally, look them up in a LOCAL MaxMind database. "
+             "This page makes no network requests.")
+    ref = st.session_state.get("current")
+    report = repo.get_by_reference(ref) if ref else None
+    if report is not None:
+        st.subheader(f"Addresses from the open investigation ({ref})")
+        render_ip_table(report, settings)
+        st.divider()
+        st.subheader("Look up one address in detail")
+    else:
+        st.info("Open or analyse an investigation and its IP addresses are listed and located here automatically.")
+    value = st.text_input("IP address", placeholder="203.0.113.10, 8[.]8[.]8[.]8 or 2001:db8::1", key="iploc_value")
+    precise = st.checkbox("Also show approximate coordinates and postal code (they look more precise than they are)",
+                          False, key="iploc_precise")
+    if not st.button("Inspect IP", type="primary", key="iploc_go"):
+        return                                   # (not disabled when empty: a text box only commits on blur, which can swallow a first click)
+    if not value.strip():
+        st.warning("Enter an IP address first.")
+        return
+    cfg = load_user_config(settings.data_dir)
+    try:
+        with GeoIP(cfg.geoip_city_db, cfg.geoip_asn_db) as geo:
+            res = geo.lookup(value, precise=precise)
+    except ValueError as exc:
+        st.error(str(exc))
+        return
+    st.subheader("Address classification")
+    show_table([{"field": k, "value": str(res[k])} for k in ("ip", "version", "scope", "is_global")], hide_index=True, width="stretch")
+    st.text(f"Defanged: {defang(res['ip'])}")
+    st.info(res["message"])
+    if res["geolocation"]:
+        st.subheader("Approximate network location")
+        g = {k: v for k, v in res["geolocation"].items() if k != "precise"}
+        show_table([{"field": k, "value": str(v)} for k, v in g.items() if v is not None], hide_index=True, width="stretch")
+        if res["geolocation"].get("precise"):
+            st.warning("Coordinates and postal code are approximate and often point at a data centre, VPN or proxy.")
+            show_table([{"field": k, "value": str(v)} for k, v in res["geolocation"]["precise"].items() if v is not None],
+                         hide_index=True, width="stretch")
+    if res["asn"]:
+        st.subheader("Autonomous system")
+        show_table([{"field": k, "value": str(v)} for k, v in res["asn"].items()], hide_index=True, width="stretch")
+    for kind, info in res["database"].items():
+        if info:
+            st.caption(f"{kind} database built {info['built']} ({info['age_days']} days ago)")
+    st.caption("Geolocation is context only. It is not used in scoring and says nothing about whether an address is safe.")
+
+
+def main() -> None:
+    settings, repo = get_services()
+    st.markdown(TABLE_CSS, unsafe_allow_html=True)       # constant stylesheet only; never email-derived content
+    st.title("PhishTriage")
+    st.caption("Local-first phishing email triage. Evidence first; a missing result is unknown, not clean.")
+    t1, t2, t3, t4 = st.tabs(["Analyse", "IP Locator", "History", "Settings"])
+    with t1:
+        page_analyze(settings, repo)
+    with t2:
+        page_ip_locator(settings, repo)
+    with t3:
+        page_history(settings, repo)
+    with t4:
+        page_settings(settings, repo)
+
+
+main()

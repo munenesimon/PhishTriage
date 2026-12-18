@@ -1,0 +1,464 @@
+[
+  {
+    "id": "benign_internal_memo",
+    "label": "benign",
+    "description": "Plain internal memo, no links.",
+    "bands": [
+      "low"
+    ],
+    "must_have": [],
+    "must_not_have": [
+      "URL-001",
+      "ATT-001",
+      "SND-001"
+    ],
+    "user_config": {}
+  },
+  {
+    "id": "benign_newsletter_esp",
+    "label": "benign",
+    "description": "Marketing newsletter via an ESP: Return-Path differs, tracking pixel, button links.",
+    "bands": [
+      "low"
+    ],
+    "must_have": [
+      "SND-002"
+    ],
+    "must_not_have": [
+      "URL-001",
+      "SND-001"
+    ],
+    "user_config": {}
+  },
+  {
+    "id": "benign_calendar_invite",
+    "label": "benign",
+    "description": "Meeting invite with a PDF agenda.",
+    "bands": [
+      "low"
+    ],
+    "must_have": [],
+    "must_not_have": [
+      "ATT-001",
+      "ATT-002",
+      "ATT-009"
+    ],
+    "user_config": {}
+  },
+  {
+    "id": "benign_urgent_but_legit",
+    "label": "benign",
+    "description": "Colleague says it is urgent; no other signals.",
+    "bands": [
+      "low"
+    ],
+    "must_have": [],
+    "must_not_have": [],
+    "user_config": {}
+  },
+  {
+    "id": "benign_legit_password_reset",
+    "label": "benign",
+    "description": "Genuine service password-reset mail, links on the sender's own domain.",
+    "bands": [
+      "low"
+    ],
+    "must_have": [],
+    "must_not_have": [
+      "URL-001",
+      "LKD-002",
+      "LKD-003",
+      "LKD-004"
+    ],
+    "user_config": {}
+  },
+  {
+    "id": "benign_forwarded_report",
+    "label": "benign",
+    "description": "A user forwards a harmless message as an attachment.",
+    "bands": [
+      "low"
+    ],
+    "must_have": [],
+    "must_not_have": [],
+    "user_config": {}
+  },
+  {
+    "id": "benign_reply_to_same_org",
+    "label": "benign",
+    "description": "Reply-To is a subdomain of the sender's own domain.",
+    "bands": [
+      "low"
+    ],
+    "must_have": [],
+    "must_not_have": [
+      "SND-001"
+    ],
+    "user_config": {}
+  },
+  {
+    "id": "benign_github_notification",
+    "label": "benign",
+    "description": "Typical developer notification.",
+    "bands": [
+      "low"
+    ],
+    "must_have": [],
+    "must_not_have": [
+      "LKD-002",
+      "LKD-003",
+      "LKD-004",
+      "LKD-005"
+    ],
+    "user_config": {}
+  },
+  {
+    "id": "benign_zip_report",
+    "label": "benign",
+    "description": "Colleague sends an ordinary (unencrypted) zip.",
+    "bands": [
+      "low"
+    ],
+    "must_have": [],
+    "must_not_have": [
+      "ATT-006"
+    ],
+    "user_config": {}
+  },
+  {
+    "id": "benign_unicode_name",
+    "label": "benign",
+    "description": "Non-ASCII display name in a normal message.",
+    "bands": [
+      "low"
+    ],
+    "must_have": [],
+    "must_not_have": [
+      "LKD-001"
+    ],
+    "user_config": {}
+  },
+  {
+    "id": "benign_trusted_spf_fail_forwarded",
+    "label": "benign",
+    "description": "Legitimate mail forwarded through a list: trusted receiver records an SPF fail. Acceptable to land low or medium.",
+    "bands": [
+      "low",
+      "medium"
+    ],
+    "must_have": [
+      "AUTH-003"
+    ],
+    "must_not_have": [],
+    "user_config": {
+      "trusted_authserv_ids": [
+        "mx.example.net"
+      ]
+    }
+  },
+  {
+    "id": "phish_credential_harvest",
+    "label": "phishing",
+    "description": "Lookalike Microsoft domain, mismatched link text, password + suspension threat.",
+    "bands": [
+      "high"
+    ],
+    "must_have": [
+      "URL-001",
+      "CNT-001"
+    ],
+    "must_not_have": [],
+    "user_config": {}
+  },
+  {
+    "id": "phish_credential_forged_auth_pass",
+    "label": "phishing",
+    "description": "Same lure, plus a forged Authentication-Results 'pass'. The forgery must not help the sender.",
+    "bands": [
+      "high"
+    ],
+    "must_have": [
+      "AUTH-001",
+      "LKD-002"
+    ],
+    "must_not_have": [
+      "AUTH-011"
+    ],
+    "user_config": {
+      "trusted_authserv_ids": [
+        "mx.example.net"
+      ]
+    }
+  },
+  {
+    "id": "phish_bec_payment",
+    "label": "phishing",
+    "description": "CEO-impersonation: freemail-style sender, other-domain Reply-To, bank-detail change, wire today.",
+    "bands": [
+      "high"
+    ],
+    "must_have": [
+      "SND-001",
+      "CNT-002"
+    ],
+    "must_not_have": [],
+    "user_config": {}
+  },
+  {
+    "id": "phish_html_attachment_credentials",
+    "label": "phishing",
+    "description": "'Voicemail' with an HTML attachment containing a password form.",
+    "bands": [
+      "high"
+    ],
+    "must_have": [
+      "ATT-008",
+      "CNT-001"
+    ],
+    "must_not_have": [],
+    "user_config": {}
+  },
+  {
+    "id": "phish_ip_link_brand_name",
+    "label": "phishing",
+    "description": "Fake courier mail: brand display name, raw-IP destination behind a trusted-looking link text.",
+    "bands": [
+      "high"
+    ],
+    "must_have": [
+      "URL-001",
+      "URL-002",
+      "SND-004"
+    ],
+    "must_not_have": [],
+    "user_config": {}
+  },
+  {
+    "id": "phish_typosquat_invoice",
+    "label": "phishing",
+    "description": "Digit-swap Amazon sender domain and an unpaid-invoice lure.",
+    "bands": [
+      "high"
+    ],
+    "must_have": [
+      "LKD-002",
+      "CNT-002"
+    ],
+    "must_not_have": [],
+    "user_config": {}
+  },
+  {
+    "id": "phish_mfa_fatigue",
+    "label": "phishing",
+    "description": "Fake security alert asking to share a verification code.",
+    "bands": [
+      "high"
+    ],
+    "must_have": [
+      "CNT-005"
+    ],
+    "must_not_have": [],
+    "user_config": {}
+  },
+  {
+    "id": "phish_mixed_script_link",
+    "label": "phishing",
+    "description": "Sign-in lure linking to a Cyrillic/Latin mixed-script lookalike.",
+    "bands": [
+      "high"
+    ],
+    "must_have": [
+      "LKD-001",
+      "CNT-001"
+    ],
+    "must_not_have": [],
+    "user_config": {}
+  },
+  {
+    "id": "malicious_disguised_exe",
+    "label": "malicious",
+    "description": "'invoice.pdf.exe' whose content is a Windows executable and whose MIME type says PDF.",
+    "bands": [
+      "high"
+    ],
+    "must_have": [
+      "ATT-001",
+      "ATT-004"
+    ],
+    "must_not_have": [],
+    "user_config": {}
+  },
+  {
+    "id": "suspicious_encrypted_zip_invoice",
+    "label": "phishing",
+    "description": "Password-protected zip with an unpaid-invoice message. Medium or high is acceptable.",
+    "bands": [
+      "medium",
+      "high"
+    ],
+    "must_have": [
+      "ATT-006",
+      "CNT-002"
+    ],
+    "must_not_have": [],
+    "user_config": {}
+  },
+  {
+    "id": "suspicious_macro_document",
+    "label": "phishing",
+    "description": "Macro-enabled document that tells the reader to enable content.",
+    "bands": [
+      "medium",
+      "high"
+    ],
+    "must_have": [
+      "ATT-007"
+    ],
+    "must_not_have": [],
+    "user_config": {}
+  },
+  {
+    "id": "benign_gmail_trusted_pass",
+    "label": "benign",
+    "description": "Genuine mail received by Gmail; the user trusts mx.google.com. Its pass results must be VERIFIED.",
+    "bands": [
+      "low"
+    ],
+    "must_have": [],
+    "must_not_have": [
+      "AUTH-001"
+    ],
+    "user_config": {
+      "trusted_authserv_ids": [
+        "mx.google.com"
+      ]
+    }
+  },
+  {
+    "id": "phish_extortion_fake_mailer_zip",
+    "label": "phishing",
+    "description": "Spoofed sender via a fake-mailer relay, Gmail records SPF/DMARC failure, ransom demand, ZIP posing as a PDF. User trusts mx.google.com.",
+    "bands": [
+      "high"
+    ],
+    "must_have": [
+      "ATT-002",
+      "CNT-009",
+      "SND-001",
+      "AUTH-003"
+    ],
+    "must_not_have": [
+      "AUTH-001"
+    ],
+    "user_config": {
+      "trusted_authserv_ids": [
+        "mx.google.com"
+      ]
+    }
+  },
+  {
+    "id": "phish_extortion_no_trust_config",
+    "label": "phishing",
+    "description": "Same message when the user has not configured a trusted receiver: the auth headers stay unverified, yet the message is still High.",
+    "bands": [
+      "high"
+    ],
+    "must_have": [
+      "ATT-002",
+      "CNT-009",
+      "AUTH-001"
+    ],
+    "must_not_have": [
+      "AUTH-003"
+    ],
+    "user_config": {}
+  },
+  {
+    "id": "phish_forged_pass_below_attacker_hop",
+    "label": "phishing",
+    "description": "Gmail-style chain, but the 'pass' result sits BELOW the sender's own hop (forged by the sender). Must stay unverified even though mx.google.com is trusted.",
+    "bands": [
+      "high"
+    ],
+    "must_have": [
+      "AUTH-001",
+      "LKD-002"
+    ],
+    "must_not_have": [
+      "AUTH-011"
+    ],
+    "user_config": {
+      "trusted_authserv_ids": [
+        "mx.google.com"
+      ]
+    }
+  },
+  {
+    "id": "phish_forged_pass_unknown_host_above",
+    "label": "phishing",
+    "description": "An unrecognised named host sits above the trusted hop, so the chain cannot be trusted: results stay unverified.",
+    "bands": [
+      "high"
+    ],
+    "must_have": [
+      "AUTH-001",
+      "LKD-002"
+    ],
+    "must_not_have": [],
+    "user_config": {
+      "trusted_authserv_ids": [
+        "mx.google.com"
+      ]
+    }
+  },
+  {
+    "id": "benign_ransomware_awareness",
+    "label": "benign",
+    "description": "Security-awareness newsletter that discusses ransomware and sextortion scams. Wording about the topic is not a demand.",
+    "bands": [
+      "low"
+    ],
+    "must_have": [],
+    "must_not_have": [
+      "CNT-009"
+    ],
+    "user_config": {}
+  },
+  {
+    "id": "benign_send_me_cash_flow",
+    "label": "benign",
+    "description": "Colleague asks for the cash flow forecast: 'send me' and 'cash' appear, but it is not a demand for money.",
+    "bands": [
+      "low"
+    ],
+    "must_have": [],
+    "must_not_have": [
+      "CNT-009"
+    ],
+    "user_config": {}
+  },
+  {
+    "id": "inconclusive_pathological_nesting",
+    "label": "inconclusive",
+    "description": "MIME nested far beyond the safe limit: unknown, never 'low'.",
+    "bands": [
+      "inconclusive"
+    ],
+    "must_have": [
+      "PARSE-001"
+    ],
+    "must_not_have": [],
+    "user_config": {}
+  },
+  {
+    "id": "inconclusive_headers_only",
+    "label": "inconclusive",
+    "description": "Headers only: no sender, body, links or attachments to assess.",
+    "bands": [
+      "inconclusive"
+    ],
+    "must_have": [],
+    "must_not_have": [],
+    "user_config": {}
+  }
+]

@@ -1,0 +1,22 @@
+From: Gina <gina@example.com>
+To: user@example.net
+Subject: Q3 files
+Date: Mon, 30 Nov 2026 09:00:00 +0000
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="===============3956618885385476172=="
+
+--===============3956618885385476172==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Zip attached.
+
+--===============3956618885385476172==
+Content-Type: application/zip
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="q3.zip"
+MIME-Version: 1.0
+
+UEsDBBQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+
+--===============3956618885385476172==--

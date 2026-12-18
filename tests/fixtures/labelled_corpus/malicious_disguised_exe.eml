@@ -1,0 +1,22 @@
+From: Accounts <accounts@billing-notice.example>
+To: user@example.net
+Subject: Invoice attached
+Date: Mon, 30 Nov 2026 09:00:00 +0000
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="===============3956618885385476172=="
+
+--===============3956618885385476172==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Please see the attached invoice.
+
+--===============3956618885385476172==
+Content-Type: application/pdf
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="invoice.pdf.exe"
+MIME-Version: 1.0
+
+TVqQAGZha2UtcGUtYm9keQ==
+
+--===============3956618885385476172==--

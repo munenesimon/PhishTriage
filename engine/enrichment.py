@@ -1,0 +1,46 @@
+"""Fold provider observations into an investigation and re-score it."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from types import SimpleNamespace
+from typing import Any
+
+from config.settings import Settings
+from database.repository import Repository
+from engine.context import load_rules
+from engine.correlation import assess
+from engine.findings import Finding
+from integrations.findings import observations_to_findings
+from reports.report_generator import write_json_report
+
+
+def facts_from_report(report: dict[str, Any]) -> SimpleNamespace:
+    """The few facts scoring needs, rebuilt from a stored report (the raw message is not kept)."""
+    msg = report["message"]
+    top = msg["messages"][0]
+    return SimpleNamespace(
+        incomplete=msg["incomplete"], urls=msg["urls"], attachments=msg["attachments"],
+        top=SimpleNamespace(text_body=top["text_body"]["text"], html_source=top["html_source"]["text"], from_=top["from"]))
+
+
+def reassess(repo: Repository, settings: Settings, investigation_id: int, rules: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Re-score using the latest stored observations. Local findings are kept; TI-*/COR-* are rebuilt."""
+    report = repo.get_report_by_id(investigation_id)
+    if report is None:
+        raise KeyError(investigation_id)
+    rules = rules or load_rules()
+    observations = repo.get_observations(investigation_id)
+    local = [Finding.from_dict(f) for f in report["findings"] if not f["rule_id"].startswith(("TI-", "COR-"))]
+    assessment, findings = assess(facts_from_report(report), local + observations_to_findings(observations), rules,
+                                  report.get("authentication"), observations)
+    report["findings"] = [f.to_dict() for f in findings]
+    report["assessment"] = assessment
+    report["provider_results"] = observations
+    report["investigation"]["rules_version"] = str(rules.get("version", "unknown"))
+    report["investigation"]["enriched_at"] = datetime.now(timezone.utc).isoformat()
+    repo.update_assessment(investigation_id, report, findings, assessment["risk_band"], assessment["risk_score"],
+                           assessment["confidence"])
+    path = settings.json_reports_dir / f"{report['investigation']['reference']}.json"
+    if path.exists():
+        write_json_report(report, settings.json_reports_dir, report["investigation"]["reference"])
+    return assessment

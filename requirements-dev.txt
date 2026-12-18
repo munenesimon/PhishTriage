@@ -1,0 +1,6 @@
+-r requirements.txt
+-r requirements-optional.txt
+cryptography>=42   # tests generate DKIM keys
+pytest>=8.0
+pypdf>=4.0         # tests read generated PDFs
+pip-audit

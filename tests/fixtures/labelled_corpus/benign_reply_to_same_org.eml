@@ -1,0 +1,10 @@
+From: Support <support@example.com>
+To: user@example.net
+Subject: Your ticket
+Date: Mon, 30 Nov 2026 09:00:00 +0000
+Reply-To: tickets@help.example.com
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+MIME-Version: 1.0
+
+Your ticket was updated.

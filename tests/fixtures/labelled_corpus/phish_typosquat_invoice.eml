@@ -1,0 +1,10 @@
+From: Amazon Billing <orders@amaz0n.example>
+To: user@example.net
+Subject: Unpaid invoice 4471
+Date: Mon, 30 Nov 2026 09:00:00 +0000
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+You have an unpaid invoice. Review it here: https://amaz0n.example/invoice/44=
+71

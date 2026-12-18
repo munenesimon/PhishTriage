@@ -1,0 +1,22 @@
+From: HR Team <hr@staff-portal.example>
+To: user@example.net
+Subject: Salary review
+Date: Mon, 30 Nov 2026 09:00:00 +0000
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="===============3956618885385476172=="
+
+--===============3956618885385476172==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Open the document and enable content to see your new salary.
+
+--===============3956618885385476172==
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="salary.docm"
+MIME-Version: 1.0
+
+UEsDBBQAAAB3b3JkL3ZiYVByb2plY3QuYmluAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+
+--===============3956618885385476172==--

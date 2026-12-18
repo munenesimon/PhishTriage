@@ -1,0 +1,72 @@
+"""Turn provider observations into scoreable findings. Only malicious/suspicious verdicts score.
+
+'unknown', 'clean' and 'error' never add risk and 'clean' never reduces it: a reputation service has no
+record of most indicators, and silence is not safety.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any, Iterable
+
+from engine.findings import Category, EvidenceStatus, Finding, Severity
+
+def _parse_time(value: str | None) -> datetime | None:
+    try:
+        t = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+def result_age(checked_at: str | None, at: datetime | str | None = None) -> str:
+    """How old a provider result was at a given moment (default: now), e.g. '7h 14m'. '' when unknown."""
+    t = _parse_time(checked_at)
+    ref = _parse_time(at) if isinstance(at, str) else (at or datetime.now(timezone.utc))
+    if t is None or ref is None:
+        return ""
+    secs = max(0, int((ref - t).total_seconds()))
+    d, rem = divmod(secs, 86400)
+    h, rem = divmod(rem, 3600)
+    m = rem // 60
+    return f"{d}d {h}h" if d else f"{h}h {m}m" if h else f"{m}m" if m else "<1m"
+
+
+def freshness_summary(results: list[dict[str, Any]], at: datetime | str | None = None) -> str:
+    """'2 live, 3 from cache (oldest checked 7h 14m earlier)'."""
+    live = [o for o in results if o.get("cache_status", "live") != "cache"]
+    cached = [o for o in results if o.get("cache_status") == "cache"]
+    text = f"{len(live)} live, {len(cached)} from cache"
+    if cached:
+        oldest = min(cached, key=lambda o: str(o.get("checked_at", "")))
+        age = result_age(oldest.get("checked_at"), at)
+        if age:
+            text += f" (oldest checked {age} earlier)"
+    return text
+
+
+NAMES = {"abuseipdb": "AbuseIPDB", "otx": "AlienVault OTX", "virustotal": "VirusTotal", "urlscan": "URLScan.io",
+         "clamav": "ClamAV", "yara": "YARA"}
+
+
+def observations_to_findings(observations: Iterable[dict[str, Any]]) -> list[Finding]:
+    out = []
+    for o in observations:
+        if o["verdict"] not in ("malicious", "suspicious"):
+            continue
+        name = NAMES.get(o["provider"], o["provider"])
+        bits = []
+        if o.get("confidence") is not None:
+            bits.append(f"provider confidence score {o['confidence']:g}/100")
+        if o.get("detections") is not None:
+            bits.append(f"{o['detections']} report(s)/detection(s)")
+        evidence = {k: o.get(k) for k in ("provider", "indicator", "indicator_type", "verdict", "detections", "confidence",
+                                          "checked_at", "cache_status", "reference")}
+        out.append(Finding(
+            "TI-001" if o["verdict"] == "malicious" else "TI-002", Category.PROVIDER,
+            Severity.HIGH if o["verdict"] == "malicious" else Severity.MEDIUM,
+            f"{name} rates this {o['indicator_type'].replace('_', ' ')} as {o['verdict']}",
+            f"{name} returned a '{o['verdict']}' verdict ({'; '.join(bits) or 'no detail supplied'}), checked at "
+            f"{o['checked_at'][:19]} UTC ({o.get('cache_status', 'live')}). Provider results can be wrong or out of date.",
+            f"{o['indicator_type']}:{o['indicator']}"[:100], EvidenceStatus.VERIFIED, evidence,
+            signal_group=f"ti:{o['indicator_type']}:{o['indicator']}"))
+    return out

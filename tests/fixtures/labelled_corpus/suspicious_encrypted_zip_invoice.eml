@@ -1,0 +1,22 @@
+From: Billing <billing@notice-center.example>
+To: user@example.net
+Subject: Overdue invoice
+Date: Mon, 30 Nov 2026 09:00:00 +0000
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="===============3956618885385476172=="
+
+--===============3956618885385476172==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+You have an unpaid invoice, the archive password is 4821.
+
+--===============3956618885385476172==
+Content-Type: application/zip
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="invoice.zip"
+MIME-Version: 1.0
+
+UEsDBBQAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+
+--===============3956618885385476172==--

@@ -1,0 +1,10 @@
+From: Microsoft <alerts@account-microsoft.example>
+To: user@example.net
+Subject: Security alert: new sign-in
+Date: Mon, 30 Nov 2026 09:00:00 +0000
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+Someone tried to sign in. Reply with the verification code we sent to confirm=
+ it was you, or your account will be locked.

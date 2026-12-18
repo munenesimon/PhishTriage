@@ -1,0 +1,263 @@
+{
+  "version": "1.5.0-rc1",
+  "status": "calibrated against tests/fixtures/labelled_corpus (see docs/CALIBRATION.md); re-run tools/corpus_eval after any change",
+  "detection": {
+    "domain": {
+      "min_label_length": 5,
+      "edit_distance_min_label_length": 6,
+      "max_edit_distance": 1,
+      "long_label_min_length": 9,
+      "long_label_edit_distance": 2
+    },
+    "url": {
+      "max_percent_encoded_ratio": 0.25,
+      "min_length_for_encoding_check": 40
+    },
+    "content": {
+      "max_phrase_evidence": 5
+    },
+    "relays": {
+      "known_fake_mailers": [
+        "emkei.cz"
+      ]
+    }
+  },
+  "scoring": {
+    "default_points_by_severity": {
+      "info": 0,
+      "low": 2,
+      "medium": 8,
+      "high": 15
+    },
+    "evidence_multiplier": {
+      "verified": 1.0,
+      "unverified": 0.5,
+      "inconclusive": 0.5,
+      "unavailable": 0.0
+    },
+    "group_secondary_factor": 0.25,
+    "category_caps": {
+      "sender": 35,
+      "authentication": 30,
+      "content": 25,
+      "url": 45,
+      "attachment": 45,
+      "domain": 35,
+      "provider": 40,
+      "parsing": 0,
+      "correlation": 24
+    },
+    "total_cap": 100,
+    "bands": {
+      "medium": 15,
+      "high": 40
+    },
+    "provider_quality": {
+      "abuseipdb": 1.0,
+      "otx": 0.6,
+      "virustotal": 1.0,
+      "urlscan": 0.8,
+      "clamav": 1.0,
+      "yara": 1.0
+    },
+    "stale_multiplier": 0.5
+  },
+  "weights": {
+    "SND-001": 15,
+    "SND-002": 3,
+    "SND-003": 18,
+    "SND-004": 18,
+    "SND-005": 12,
+    "SND-006": 3,
+    "SND-007": 3,
+    "AUTH-001": 0,
+    "AUTH-002": 0,
+    "AUTH-003": {
+      "low": 4,
+      "medium": 12
+    },
+    "AUTH-004": 10,
+    "AUTH-005": 15,
+    "AUTH-006": 0,
+    "AUTH-010": 6,
+    "AUTH-011": 0,
+    "AUTH-012": 0,
+    "AUTH-013": 0,
+    "CNT-001": 14,
+    "CNT-002": 14,
+    "CNT-003": 6,
+    "CNT-004": 5,
+    "CNT-005": 14,
+    "CNT-006": 12,
+    "CNT-007": 6,
+    "URL-001": 25,
+    "URL-002": 14,
+    "URL-003": 6,
+    "URL-004": 25,
+    "URL-006": {
+      "low": 3,
+      "high": 22
+    },
+    "URL-007": 3,
+    "URL-008": 3,
+    "URL-009": 3,
+    "URL-011": 4,
+    "URL-013": {
+      "low": 3,
+      "medium": 14
+    },
+    "URL-014": 0,
+    "URL-015": 3,
+    "LKD-001": {
+      "low": 3,
+      "high": 18
+    },
+    "LKD-002": 25,
+    "LKD-003": {
+      "medium": 12,
+      "high": 22
+    },
+    "LKD-004": {
+      "medium": 14,
+      "high": 24
+    },
+    "LKD-005": 3,
+    "ATT-001": 35,
+    "ATT-002": {
+      "medium": 10,
+      "high": 20
+    },
+    "ATT-003": 18,
+    "ATT-004": {
+      "medium": 10,
+      "high": 20
+    },
+    "ATT-005": {
+      "medium": 8,
+      "high": 18
+    },
+    "ATT-006": 10,
+    "ATT-007": 12,
+    "ATT-008": {
+      "medium": 12,
+      "high": 25
+    },
+    "ATT-009": 8,
+    "ATT-100": 40,
+    "ATT-101": 0,
+    "TI-001": 25,
+    "TI-002": 10,
+    "TI-003": 0,
+    "PARSE-001": 0,
+    "PARSE-002": 0,
+    "CNT-008": 12,
+    "COR-001": 12,
+    "COR-002": 12,
+    "COR-003": 10,
+    "INS-001": 10,
+    "INS-002": 15,
+    "INS-003": 30,
+    "INS-004": {
+      "medium": 12,
+      "high": 22
+    },
+    "INS-005": 20,
+    "INS-006": 14,
+    "INS-007": 0,
+    "INS-008": 12,
+    "INS-009": 0,
+    "INS-011": 0,
+    "CNT-009": 14,
+    "SND-009": 20,
+    "INS-012": {
+      "medium": 14,
+      "high": 25
+    },
+    "INS-013": {
+      "low": 3,
+      "medium": 10
+    },
+    "INS-014": 25,
+    "INS-015": {
+      "medium": 10,
+      "high": 22
+    },
+    "CNT-010": {
+      "low": 2,
+      "medium": 8
+    },
+    "CNT-011": {
+      "low": 2,
+      "medium": 8
+    },
+    "CNT-012": {
+      "medium": 12,
+      "high": 22
+    },
+    "INS-017": {
+      "low": 3,
+      "medium": 12,
+      "high": 22
+    },
+    "INS-016": {
+      "low": 3,
+      "medium": 10
+    }
+  },
+  "correlation": {
+    "groups": {
+      "request_content": [
+        "CNT-001",
+        "CNT-002",
+        "CNT-005",
+        "CNT-006",
+        "CNT-009"
+      ],
+      "sender_anomaly": [
+        "SND-001",
+        "SND-003",
+        "SND-004",
+        "LKD-002",
+        "LKD-003",
+        "LKD-004"
+      ],
+      "deceptive_payload": [
+        "URL-001",
+        "URL-002",
+        "URL-004",
+        "ATT-001",
+        "ATT-008",
+        "ATT-100",
+        "INS-003",
+        "INS-005",
+        "INS-014"
+      ]
+    },
+    "combinations": [
+      {
+        "id": "COR-001",
+        "title": "Request for credentials or payment combined with a sender anomaly",
+        "needs": [
+          "request_content",
+          "sender_anomaly"
+        ]
+      },
+      {
+        "id": "COR-002",
+        "title": "Request for credentials or payment combined with a deceptive link or attachment",
+        "needs": [
+          "request_content",
+          "deceptive_payload"
+        ]
+      },
+      {
+        "id": "COR-003",
+        "title": "Sender anomaly combined with a deceptive link or attachment",
+        "needs": [
+          "sender_anomaly",
+          "deceptive_payload"
+        ]
+      }
+    ]
+  }
+}

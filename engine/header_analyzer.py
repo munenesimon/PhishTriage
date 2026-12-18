@@ -1,0 +1,136 @@
+"""Sender and identity checks (From / Reply-To / Return-Path / display name)."""
+from __future__ import annotations
+
+import re
+
+from engine.context import AnalysisContext
+from engine.domains import registrable_domain, split_domain
+from engine.email_parser import Address, MessageRecord
+from engine.findings import Category, EvidenceStatus, Finding, Severity
+
+_EMAIL_IN_TEXT = re.compile(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)")
+_DOMAIN_IN_TEXT = re.compile(r"\b((?:[a-z0-9-]+\.)+[a-z]{2,})\b", re.IGNORECASE)
+
+
+def _reg(addrs: list[Address]) -> set[str]:
+    return {registrable_domain(a.domain) for a in addrs if a.domain}
+
+
+def analyze_headers(ctx: AnalysisContext) -> list[Finding]:
+    out: list[Finding] = _relay_findings(ctx)
+    for rec in ctx.parsed.messages:
+        out.extend(_analyze_message(ctx, rec))
+    return out
+
+
+def _analyze_message(ctx: AnalysisContext, rec: MessageRecord) -> list[Finding]:
+    out: list[Finding] = []
+    at = f"@{rec.path}" if rec.path != "0" else ""
+
+    if not rec.from_ or not any(a.address for a in rec.from_):
+        out.append(Finding("SND-006", Category.SENDER, Severity.LOW, "No usable From address",
+                           "The message has no parseable From address, so sender relationships cannot be assessed.",
+                           f"header:From{at}", EvidenceStatus.INCONCLUSIVE, signal_group=f"sender{at}"))
+        return out
+
+    from_count = sum(1 for n, _ in rec.headers if n.lower() == "from")
+    if from_count > 1 or len(rec.from_) > 1:
+        out.append(Finding("SND-005", Category.SENDER, Severity.MEDIUM, "Multiple From headers or addresses",
+                           "A single message should have one From header with one author address (or a Sender header). "
+                           "Multiple values can be used to confuse mail clients.",
+                           f"header:From{at}", EvidenceStatus.VERIFIED,
+                           {"from_headers": from_count, "addresses": [a.address for a in rec.from_]},
+                           signal_group=f"sender-from{at}"))
+
+    frm = rec.from_[0]
+    from_reg = registrable_domain(frm.domain)
+
+    reply = _reg(rec.reply_to)
+    if reply and from_reg and from_reg not in reply:
+        out.append(Finding("SND-001", Category.SENDER, Severity.MEDIUM, "Reply-To domain differs from From domain",
+                           "Replies would go to a different organisation than the visible sender. This is a common "
+                           "business-email-compromise and credential-phishing pattern, though some legitimate services "
+                           "also do it.",
+                           f"header:Reply-To{at}", EvidenceStatus.VERIFIED,
+                           {"from_domain": from_reg, "reply_to_domains": sorted(reply)},
+                           signal_group=f"sender-reply{at}"))
+
+    rp = {registrable_domain(a.domain) for a in rec.return_path if a.domain}
+    if rp and from_reg and from_reg not in rp:
+        out.append(Finding("SND-002", Category.SENDER, Severity.LOW, "Return-Path domain differs from From domain",
+                           "The envelope sender belongs to a different domain. Bulk mail and email service providers do this "
+                           "legitimately, so it is weak evidence on its own.",
+                           f"header:Return-Path{at}", EvidenceStatus.VERIFIED,
+                           {"from_domain": from_reg, "return_path_domains": sorted(rp)},
+                           signal_group=f"sender-rp{at}"))
+
+    snd = _reg(rec.sender)
+    if snd and from_reg and from_reg not in snd:
+        out.append(Finding("SND-007", Category.SENDER, Severity.LOW, "Sender header domain differs from From domain",
+                           "The Sender header names a different domain than the From address.",
+                           f"header:Sender{at}", EvidenceStatus.VERIFIED,
+                           {"from_domain": from_reg, "sender_domains": sorted(snd)}, signal_group=f"sender-s{at}"))
+
+    name = frm.display_name or ""
+    if name:
+        embedded = {registrable_domain(m) for m in _EMAIL_IN_TEXT.findall(name)}
+        embedded |= {registrable_domain(m) for m in _DOMAIN_IN_TEXT.findall(name)}
+        embedded.discard("")
+        if embedded and from_reg and from_reg not in embedded:
+            out.append(Finding("SND-003", Category.SENDER, Severity.MEDIUM,
+                               "Display name contains a different address or domain",
+                               "The visible display name shows an address/domain that differs from the real sending domain, "
+                               "which can make the sender look trustworthy in mail clients that hide the address.",
+                               f"header:From{at}", EvidenceStatus.VERIFIED,
+                               {"display_name": name, "embedded": sorted(embedded), "actual_domain": from_reg},
+                               signal_group=f"sender-dn{at}"))
+        else:
+            tokens = set(re.findall(r"[a-z0-9]+", name.casefold()))
+            for w in ctx.watch:
+                if len(w.label) >= 3 and w.label in tokens and from_reg != w.domain \
+                        and split_domain(from_reg)[1] != w.label:
+                    out.append(Finding("SND-004", Category.SENDER, Severity.MEDIUM,
+                                       f"Display name uses '{w.label}' but the domain is unrelated",
+                                       f"The display name mentions {w.label!r} while the message was sent from {from_reg}, "
+                                       "which is not a known domain for that name. Display names are not verified by mail systems.",
+                                       f"header:From{at}", EvidenceStatus.VERIFIED,
+                                       {"display_name": name, "brand_domain": w.domain, "actual_domain": from_reg,
+                                        "watch_kind": w.kind},
+                                       signal_group=f"sender-dn{at}"))
+                    break
+    return out
+
+
+def _relay_findings(ctx: AnalysisContext) -> list[Finding]:
+    """The message passed through a service whose purpose is sending mail with a forged sender.
+
+    Received headers are untrusted input: anyone can prepend fake ones. The finding is 'verified' only when the
+    fake-mailer name is the reverse-DNS name recorded by a trusted receiving system (see AUTH_PROVENANCE.md).
+    A match in a hop the sender could have written, or in the self-declared HELO name, stays 'unverified'."""
+    from engine.auth_analyzer import trusted_received_hops
+    known = {registrable_domain(d) for d in ctx.rules.get("detection", {}).get("relays", {}).get("known_fake_mailers", [])}
+    if not known:
+        return []
+    trusted, why_not = trusted_received_hops(list(ctx.parsed.messages[0].received[:50]), ctx.user.trusted_authserv_ids)
+    out: list[Finding] = []
+    for r in ctx.parsed.relays:
+        for field_name, host in (("rdns", r["rdns"]), ("helo", r["from_host"])):
+            if not (host and registrable_domain(host) in known):
+                continue
+            verified = r["hop"] in trusted and field_name == "rdns"
+            if verified:
+                basis = "recorded by a trusted receiving system (reverse-DNS name of the connecting server)"
+            elif r["hop"] in trusted:
+                basis = "only the name the sending server announced for itself (HELO), which it can choose freely"
+            else:
+                basis = f"in a Received header that could have been written by the sender ({why_not or 'hop not added by a trusted system'})"
+            out.append(Finding("SND-009", Category.SENDER, Severity.HIGH, "Message was relayed by a fake-mailer service",
+                               f"The Received chain names {registrable_domain(host)}, a service built to send email with a "
+                               f"forged sender. Basis: {basis}.",
+                               f"header:Received#{r['hop']}",
+                               EvidenceStatus.VERIFIED if verified else EvidenceStatus.UNVERIFIED,
+                               {"hop": r["hop"], "host": host, "ip": r["ip"], "matched_field": field_name,
+                                "trusted_hop": r["hop"] in trusted}, signal_group="sender-relay"))
+    # One finding is enough; keep the best-evidenced match (verified beats unverified, then topmost hop).
+    out.sort(key=lambda f: (f.evidence_status != EvidenceStatus.VERIFIED, f.evidence["hop"]))
+    return out[:1]

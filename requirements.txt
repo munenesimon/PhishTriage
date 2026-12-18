@@ -1,0 +1,6 @@
+# Core (required)
+SQLAlchemy>=2.0,<2.2
+streamlit>=1.40
+reportlab>=4.0
+tldextract>=5.1
+requests>=2.31
