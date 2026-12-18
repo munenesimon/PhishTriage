@@ -75,6 +75,7 @@ python -m tools.corpus_eval      # labelled corpus: bands, false positives/negat
 See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the pipeline, trust boundaries, isolation, data storage and
 network policy, with a diagram.
 
-`engine/` parsing and findings schema, `database/` SQLAlchemy and repository,
-`reports/` report generation, `config/` settings, logging and rules file,
-`integrations/` and `jobs/` (reserved for Phase 6), `tests/` synthetic fixtures only.
+`engine/` parsing, analysers, inspection and scoring, `database/` SQLAlchemy and repository,
+`reports/` JSON and PDF reports, `config/` settings, logging and rules file,
+`integrations/` threat-intelligence providers, `jobs/` background enrichment, `tools/` corpus builder and evaluator,
+`tests/` synthetic fixtures only.
