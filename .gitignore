@@ -23,3 +23,8 @@ build/
 setup_log.txt
 test_results.txt
 run_tests_output.txt
+
+# GeoIP databases (MaxMind licence: not redistributable)
+*.mmdb
+*.mmdb.gz
+GeoLite2-*/
