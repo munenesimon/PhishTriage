@@ -22,6 +22,21 @@ that you approve per investigation. VirusTotal, URLScan, ClamAV/YARA (Phase 7) a
 
 A risk band is a triage aid, never a verdict. Missing or unknown results are not evidence a message is safe.
 
+## Screenshots
+
+All screenshots show a made-up phishing email (`example` domains only, no real mail or data). Its PDF hides an
+instruction in white text and carries JavaScript; its spreadsheet hides base64 text in a white-font cell. Nothing in
+either file is run, rendered or fetched, and every indicator is shown defanged.
+
+| | |
+|---|---|
+| **Assessment**: risk and confidence are separate, with the score and any cap explained | **Findings**: every rule, its evidence status and the full rationale |
+| ![Assessment](docs/images/02-assessment.png) | ![Findings](docs/images/03-findings.png) |
+| **Attachments**: static inspection of a PDF and a workbook, hidden text and decoded payloads | **Indicators**: defanged URLs, domains and addresses |
+| ![Attachments](docs/images/04-attachments.png) | ![Indicators](docs/images/05-indicators.png) |
+| **Authentication**: which headers are trusted and why | **IP Locator**: offline, with optional GeoLite2 data |
+| ![Authentication](docs/images/06-authentication.png) | ![IP Locator](docs/images/07-ip-locator.png) |
+
 ## Run
 
 Windows (PowerShell, from this folder):
