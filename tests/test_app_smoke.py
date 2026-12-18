@@ -458,6 +458,7 @@ def test_pdf_includes_office_findings_without_author_names_when_redacted(app_env
     repo.close()
     assert "Veryhiddensheets:Payload" in full and "WEBSERVICE" in full and "AlexExample" in full and "Encodedcontentdecoded" in full
     assert "AlexExample" not in red and "Veryhiddensheets:Payload" in red
+    assert "shortenedtotheirfirst16characters" in full and "FullvaluesareintheJSONexport" in full
 
 
 # -------------------------------------- automatic IP locating for the open investigation

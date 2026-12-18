@@ -72,6 +72,11 @@ def recommended_actions(band: str, findings: list[Finding], inconclusive: bool) 
         actions.append("If anyone entered credentials or shared a code: reset the password, revoke active sessions and review mailbox rules.")
     if rules & {"CNT-002"}:
         actions.append("Do not change payment details or pay the invoice until confirmed by phone with a known contact.")
+    if "CNT-009" in rules:
+        actions.append("Extortion: do not pay, reply or engage. These messages usually bluff, often with a forged sender or a "
+                       "password from an old data breach. Keep the original message as evidence and report it to your security "
+                       "team (and, if you choose, to the police or your national cybercrime reporting channel). If it quotes a "
+                       "real password, change that password everywhere it is used and turn on multi-factor authentication.")
     if rules & {"AUTH-005", "AUTH-003", "AUTH-004"}:
         actions.append("Check the sending domain's SPF/DKIM/DMARC policy and your mail gateway's handling of failures.")
     actions.append("Missing or unknown results are not evidence that a message is safe.")

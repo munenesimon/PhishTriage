@@ -209,6 +209,8 @@ def build_pdf(report: dict[str, Any], path: Path, *, raw_indicators: bool = Fals
                                  safe(", ".join(m["flags"] + m["script_markers"] + m["content_flags"]), 80),
                                  f'<font face="Courier">{safe((m.get("sha256") or "-")[:16])}</font>'])
                 story.append(_table(rows, [48 * mm, 30 * mm, 14 * mm, W - 124 * mm, 32 * mm], st))
+                story.append(Paragraph("SHA-256 values in this table are shortened to their first 16 characters to fit the "
+                                       "page. Full values are in the JSON export and in the app.", st["small"]))
                 if len(r["members"]) > 60:
                     story.append(Paragraph(f"... {len(r['members']) - 60} more member(s) not shown.", st["small"]))
             for m in r.get("members") or []:

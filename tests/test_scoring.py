@@ -137,3 +137,23 @@ def test_rules_file_is_complete_and_valid():
     assert RULES["scoring"]["bands"]["medium"] < RULES["scoring"]["bands"]["high"]
     for cat in ("sender", "authentication", "content", "url", "attachment", "domain", "provider", "correlation"):
         assert cat in RULES["scoring"]["category_caps"]
+
+
+def _f(rule, cat=Category.CONTENT):
+    return Finding(rule, cat, Severity.MEDIUM, "t", "r", "body", EvidenceStatus.VERIFIED)
+
+
+def test_extortion_gets_specific_advice_and_only_extortion_does():
+    from engine.correlation import recommended_actions
+    ext = " ".join(recommended_actions("high", [_f("CNT-009")], False))
+    assert "do not pay, reply or engage" in ext and "evidence" in ext and "multi-factor" in ext
+    assert "do not pay, reply" not in " ".join(recommended_actions("high", [_f("CNT-002")], False))
+
+
+def test_app_version_is_not_older_than_the_rules_line():
+    import json
+    from pathlib import Path
+    from config.settings import APP_VERSION
+    rules = json.loads((Path(__file__).resolve().parent.parent / "config" / "scoring_rules.json").read_text())["version"]
+    major_minor = lambda v: tuple(int(x) for x in v.split("-")[0].split(".")[:2])
+    assert major_minor(APP_VERSION) >= major_minor(rules)
