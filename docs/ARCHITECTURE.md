@@ -1,0 +1,198 @@
+# Architecture
+
+This describes PhishTriage as the code stands (app 1.5.0-dev1, rules 1.5.0-rc1, database schema v3). Open design
+questions are listed at the end; they are not decided here.
+
+## At a glance
+
+PhishTriage is a single-user, local application: a Streamlit UI bound to `127.0.0.1`, a pure-Python analysis engine,
+and a SQLite database in a local data directory. Core analysis needs no network, account or API key. Every network
+use is opt-in.
+
+```mermaid
+flowchart TD
+    U["Analyst<br/>(browser on 127.0.0.1)"] -->|uploads original .eml| APP["app.py<br/>Streamlit UI"]
+    APP --> PIPE["engine/pipeline.py"]
+
+    subgraph LOCAL["Runs locally, no network"]
+        PIPE --> PARSE["1-2  email_parser<br/>safe, bounded parse"]
+        PARSE --> ANALYSE["3  analysis.py<br/>header, auth, content, URL,<br/>domain, attachment, hidden text"]
+        PARSE -. "opt-in" .-> INSP["4  inspection.py"]
+        INSP --> RUNNER["inspect_runner<br/>whitelists the output"]
+        RUNNER -->|"bytes on stdin"| WORKER["inspect_worker<br/>separate process: python -I,<br/>minimal env, hard timeout"]
+        WORKER --> ZIP["attachment_inspector<br/>ZIP / Office"]
+        WORKER --> PDF["pdf_content<br/>PDF"]
+        ANALYSE --> CORR["5  correlation + risk_scoring<br/>risk, confidence, rationale"]
+        RUNNER --> CORR
+        CORR --> REP["6  report_generator<br/>JSON report"]
+        REP --> DB[("SQLite<br/>user_data/")]
+        REP --> FILES["JSON / PDF exports<br/>(raw or redacted)"]
+        GEO["ip_intelligence<br/>offline GeoLite2 (optional)"] -.-> REP
+    end
+
+    subgraph NET["Leaves the machine only with consent"]
+        PLAN["integrations/manager<br/>build_plan: what would be sent"] -->|"analyst approves"| PROV["AbuseIPDB, OTX<br/>(cached, rate-limited)"]
+        PROV --> OBS["observations"]
+    end
+
+    DB --> PLAN
+    OBS --> ENR["enrichment.py<br/>re-score"] --> DB
+    KEYS["config/secrets<br/>OS credential store"] -.-> PROV
+```
+
+## Investigation pipeline
+
+`engine/pipeline.py::analyze_eml` runs the stages in order. A failure in one analyser is recorded and never aborts the
+investigation; a failure while writing removes any partial files.
+
+| Stage | Module | What it does |
+|---|---|---|
+| 1-2 Acquire and parse | `email_parser.py` | Parses the original bytes with hard limits (25 MB, nesting depth 3, 50 attachments, 500 MIME parts, 10 s). Records the Received chain and relays, attachments with their real type by content, and SHA-256 hashes. Keeps attachment bytes in memory only when inspection is on. |
+| 3 Analyse | `analysis.py` and the analysers | Each analyser receives an `AnalysisContext` and returns `Finding`s. See the analysers below. |
+| 4 Inspect (opt-in) | `inspection.py` | Static inspection of PDF, ZIP and Office attachments in a separate process. See Isolation. |
+| 5 Correlate and score | `correlation.py`, `risk_scoring.py` | Combines all findings into a risk band, a score, a separate confidence level, a rationale and recommended actions. |
+| 6 Report and store | `report_generator.py`, `database/repository.py` | Builds the JSON report, optionally adds offline GeoIP notes, writes it and saves the investigation. |
+
+### Analysers
+| Module | Covers |
+|---|---|
+| `header_analyzer.py` | From, Reply-To and Return-Path mismatches, display-name tricks, fake-mailer relays |
+| `auth_analyzer.py` | SPF, DKIM and DMARC from Authentication-Results, with provenance (see below) |
+| `dkim_check.py` | Optional local DKIM verification on the original bytes (needs DNS, opt-in) |
+| `content_analyzer.py` | Credential, payment, urgency and extortion language (English phrases) |
+| `url_analyzer.py` | URLs analysed as strings only; nothing is fetched |
+| `domain_analyzer.py`, `domains.py`, `watchlist.py` | Lookalike, confusable and internationalised domains against brands and your own domains |
+| `attachment_analyzer.py` | Name, declared type and real type disagreeing, risky types, PDF markers. Metadata only |
+| `hidden_content.py` | Text a reader cannot see in the email (CSS tricks, invisible characters) and base64 that decodes to something meaningful |
+
+## Findings and scoring
+
+Every analyser produces the same `Finding` record (`findings.py`): rule ID, category, severity, title, rationale,
+evidence reference, **evidence status** (`verified`, `unverified`, `inconclusive`, `unavailable`) and a signal group.
+
+`risk_scoring.py` turns findings into points using weights from `config/scoring_rules.json`, so every point is
+traceable to a finding:
+* unverified evidence counts half; informational and unavailable evidence counts nothing;
+* findings in the same signal group (two views of the same fact) count in full once, then at 25%;
+* per-category caps and a total cap of 100 apply. The points before caps are kept and shown;
+* correlation findings (`COR-*`) add points only when independent kinds of verified evidence agree.
+
+`correlation.py` keeps **risk** (how bad what was observed is) separate from **confidence** (how complete and
+trustworthy the evidence is). Confidence rises with verified authentication and with corroboration from independent
+sources of evidence (sender and delivery path, message text, links and domains, attachments). It falls for unverified
+evidence and incomplete analysis.
+
+The labelled corpus (`tests/fixtures/labelled_corpus`, built by `tools/build_corpus.py`) pins expected bands, and
+`tools/corpus_eval.py` checks for false positives, false negatives and score drift whenever the rules change.
+
+## Trust boundaries
+
+1. **Everything in the email is untrusted input**, headers included. Parsing is bounded, and no part is executed,
+   rendered, previewed or fetched.
+2. **Header provenance.** An Authentication-Results header, or a relay named in a Received header, counts as verified
+   only when it was written by a receiving system you have marked as trusted. The topmost trusted hop must have nothing
+   above it except IP-literal internal hops. Everything else is a claim (`AUTH_PROVENANCE.md`).
+3. **The inspector's output is untrusted.** `inspect_runner.validate_result` rebuilds it from a whitelist of fields
+   with bounded sizes, so a compromised worker cannot inject oversized or unexpected data.
+4. **Nothing from an email reaches the UI as markup.** Table cells are defanged and every punctuation character is
+   escaped (`defang.md_escape`), and free text is shown with `st.text` or `st.code`. URLs, domains, emails and IPs are
+   defanged everywhere they are displayed. The only raw HTML the UI emits is a fixed stylesheet.
+5. **Provider responses are untrusted.** Adapters normalise them into `Observation` records; a missing record means
+   unknown, never clean.
+
+## Isolation of attachment inspection
+
+`inspection.py` sends each eligible attachment (PDF, ZIP, Office) to `inspect_runner.run_isolated`, which starts
+`inspect_worker.py` as a separate Python process:
+* `python -I` (ignores environment variables and user site-packages), a minimal environment with no keys, tokens or
+  proxy settings, an empty working directory, and the attachment passed on stdin;
+* a hard timeout of 20 s from the parent and an 8 s cooperative budget inside the worker;
+* on Linux and macOS, resource limits on CPU, memory and file size (zero, so it cannot write files). Windows has the
+  timeout and the inspector's own limits, but no memory cap yet;
+* inside: at most 1,000 archive members, 20 MB decompressed per attachment, 2 MB per member, archives nested 2 deep,
+  and compression ratios above 100 are never fully read. The PDF reader (`pdf_content.py`, written for this project with
+  no third-party PDF library) adds limits on objects, decoded bytes, drawing operations, form nesting and pages.
+
+The worker has no code that makes network calls, but no operating-system network block is applied. Any failure, timeout
+or limit becomes a `partial` result and an `INS-009` finding: unknown, not clean. Attachment bytes are never written to
+disk or stored.
+
+## Network use (all opt-in)
+
+| Feature | Sends | Control |
+|---|---|---|
+| Threat-intelligence lookups (`integrations/`) | Public IPs, registrable domains and hashes; URLs only if explicitly approved | Provider enabled in Settings, then per-investigation approval of a plan showing exactly what will be sent |
+| DNS lookups and local DKIM | DNS queries for the sending domain | Settings checkboxes, off by default |
+| Offline GeoIP | Nothing; reads local `.mmdb` files | Paths set in Settings |
+
+`integrations/manager.py` builds an `EnrichmentPlan` from the stored report (private addresses, your own domains,
+well-known brand domains and URLs you have not approved are left out), runs approved items through `base.py`'s safe HTTP client with rate limiting and a
+SQLite cache, and stores `ProviderObservation`s. `engine/enrichment.py` then re-scores the investigation, keeping
+local and provider evidence separate. Lookups can run on a background thread (`jobs/worker.py`, backed by the
+`enrichment_jobs` table).
+
+## Data and storage
+
+Everything lives under the data directory (`PHISHTRIAGE_DATA_DIR`, default `./user_data`, git-ignored):
+
+| Path | Content |
+|---|---|
+| `phishtriage.db` | SQLite (WAL mode, foreign keys on) through SQLAlchemy 2 |
+| `reports/JSON/`, `reports/PDF/` | Generated reports and exports |
+| `evidence/` | The original `.eml`, only if retention is turned on (off by default) |
+| `settings.json` | User settings. No secrets |
+| `logs/` | Logs, with secrets redacted |
+
+Tables (`database/models.py`): `investigations`, `findings`, `indicators`, `attachments` (metadata and hashes, never
+bytes), `provider_cache`, `provider_observations`, `enrichment_jobs` and `schema_version`. `database/connection.py`
+applies numbered migrations in order (currently 1-3). Deleting an investigation removes its rows by cascade and its
+files through the repository. Backup and restore copy the SQLite file.
+
+**Secrets.** API keys are stored only in the operating system's credential store (`config/secrets.py`, via `keyring`),
+with a clearly labelled weaker file fallback where no store exists. They are never written to the database, reports,
+logs or `settings.json`.
+
+**Redacted exports** (`engine/redaction.py`) remove message bodies, names, URL secrets and tokens, hidden and decoded
+text, document author fields and private relay addresses, so a report can be shared more safely.
+
+## User interface
+
+`app.py` is a single Streamlit script with four top-level tabs (Analyse, IP Locator, History, Settings) and a report
+view (Assessment, Findings, Enrichment, Authentication, Observations, Indicators, Attachments, Exports, Raw JSON). The
+engine does not import the UI, so the analysis can run without it (as the tests and corpus tools do). The server binds
+to `127.0.0.1` with XSRF protection on and usage statistics off (`.streamlit/config.toml`).
+
+## Code layout
+
+| Folder | Role |
+|---|---|
+| `engine/` | Parsing, analysers, inspection, scoring, correlation, redaction, pipeline |
+| `integrations/` | Provider framework, AbuseIPDB and OTX adapters, the enrichment plan and manager |
+| `database/` | Models, connection and migrations, repository |
+| `reports/` | JSON and PDF reports, exports |
+| `config/` | Settings, user settings, scoring rules, secrets, logging |
+| `jobs/` | Background enrichment worker |
+| `tools/` | Corpus builder and evaluator |
+| `tests/` | Unit, integration, UI (Streamlit AppTest), hostile-file and corpus tests, with synthetic fixtures only |
+
+## Testing
+
+`pytest` runs the whole suite (616 tests at the time of writing). It covers: each analyser and rule, the scoring and
+confidence logic, header provenance including forged headers, parsing limits, inspector containment and its output
+whitelist, PDF and Office parsing against generated and deliberately hostile files, redaction, storage, migrations,
+and the UI rendering hostile text safely. New safety checks are also verified by breaking them on purpose and
+confirming a test fails. All test data is synthetic; no real mail is kept in the repository.
+
+## Open questions (not decided)
+
+* **UI framework.** Streamlit reruns the page on each interaction, which limits animation and transitions. Alternatives
+  are a local web app (for example FastAPI with a separate frontend) or a desktop wrapper around one. The engine is
+  already separate from the UI, so this would replace only `app.py`.
+* **Input sources beyond `.eml`.** Outlook `.msg`, mailbox exports, standalone files and mailbox connections (IMAP,
+  Microsoft Graph, Gmail API) would need one ingestion interface in front of the parser. Mailbox connections also
+  bring sign-ins and access to real inboxes, which affects the local-first design.
+* **Single user or team.** Today it is single-user and local; a shared deployment would change storage,
+  authentication and redaction.
+* **Sandbox depth.** Static inspection only, or a later hand-off to a dynamic sandbox (Windows Sandbox or a VM).
+* **Known gaps.** No memory cap for the inspector on Windows (a Job Object would add one); GeoIP setup deferred;
+  VirusTotal, URLScan, ClamAV and YARA (Phase 7) not built.
