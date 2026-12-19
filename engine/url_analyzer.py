@@ -16,6 +16,9 @@ SHORTENERS = {
 }
 UNCOMMON_TLDS = {"zip", "mov", "top", "xyz", "click", "gq", "tk", "ml", "cf", "ga", "icu", "cyou", "rest", "country", "kim"}
 DANGEROUS_SCHEMES = {"javascript", "data", "vbscript", "file"}
+# Images, stylesheets, scripts and fonts are resources, not pages: a word like "account" in their path is not a
+# sign-in link (mail clients list image addresses in the plain-text body, so they also appear as text).
+STATIC_RESOURCE = re.compile(r"\.(?:png|jpe?g|gif|svg|webp|ico|bmp|tiff?|css|js|woff2?|ttf|eot|otf|mp4|webm|mp3)$", re.IGNORECASE)
 LOGIN_WORDS = re.compile(r"(log-?in|sign-?in|verify|secure|account|update|password|webmail|auth)", re.IGNORECASE)
 ANCHOR_URLISH = re.compile(r"^(?:https?://)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?::\d+)?(?:[/?#]\S*)?$", re.IGNORECASE)
 PCT = re.compile(r"%[0-9a-fA-F]{2}")
@@ -105,6 +108,7 @@ def analyze_urls(ctx: AnalysisContext) -> list[Finding]:
                                "Some TLDs are over-represented in abuse, but many legitimate sites use them. Weak evidence.",
                                ref, EvidenceStatus.VERIFIED, {"host": host}, signal_group=grp))
         if (reg and reg not in sender_regs and reg not in watch_regs and not _ip(host)
+                and not STATIC_RESOURCE.search(parts.path or "")
                 and LOGIN_WORDS.search((parts.path or "") + " " + host) and u.sources and "text" in u.sources + active):
             out.append(Finding("URL-011", Category.URL, Severity.LOW, "Sign-in style link on a domain unrelated to the sender",
                                "The link path or host suggests an account or sign-in page on a domain that is not the sender's.",

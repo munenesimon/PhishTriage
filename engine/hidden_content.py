@@ -199,11 +199,14 @@ def analyze_hidden(ctx: Any) -> tuple[list[Any], dict[str, Any]]:
     from engine.findings import Category, EvidenceStatus, Finding, Severity
     summary: dict[str, Any] = {"hidden_text": [], "invisible_chars": [], "decoded": []}
     findings: list[Finding] = []
+    per_message: dict[str, int] = {}          # hidden characters per message, so attached newsletters don't add up
     for rec in ctx.parsed.messages:
         at = "" if rec.path == "0" else f" (nested message {rec.path})"
         if rec.html_source:
             for item in html_hidden_text(rec.html_source):
                 summary["hidden_text"].append({**item, "where": item["where"] + at})
+                if item["technique"] != "HTML comment":
+                    per_message[rec.path] = per_message.get(rec.path, 0) + item["chars"]
         for label, text in (("subject", rec.subject), ("plain-text body", rec.text_body), ("HTML body", rec.html_visible_text)):
             counts = invisible_characters(text or "")
             if counts:
@@ -218,7 +221,8 @@ def analyze_hidden(ctx: Any) -> tuple[list[Any], dict[str, Any]]:
         real = [h for h in hidden if h["technique"] != "HTML comment"]
         total = sum(h["chars"] for h in real)
         linky = any(URLISH.search(h["text"]) for h in real)
-        sev = Severity.MEDIUM if (total >= 200 or linky) else Severity.LOW
+        # A short hidden preview line in each of several attached newsletters is still a short preview line.
+        sev = Severity.MEDIUM if (max(per_message.values(), default=0) >= 200 or linky) else Severity.LOW
         findings.append(Finding("CNT-010", Category.CONTENT, sev, "Hidden text in the email body",
                                 f"{total} characters of text are present but would not be visible to the reader ("
                                 + ", ".join(sorted({h['technique'] for h in hidden})) + "). Hidden text is used to mislead "

@@ -50,6 +50,9 @@ def analyze_domains(ctx: AnalysisContext) -> list[Finding]:
     long_len = ctx.det("domain", "long_label_min_length", 9)
     long_d = ctx.det("domain", "long_label_edit_distance", 2)
     watch_regs = {w.domain for w in ctx.watch}
+    # Domains a watched brand itself operates (tenant, file-sharing and mail-delivery domains). They are not
+    # lookalikes; abuse of them (e.g. free Microsoft 365 tenants) is covered by sender and URL rules instead.
+    owned = {registrable_domain(d) for d in ctx.det("domain", "brand_owned_domains", [])}
     out: list[Finding] = []
 
     for host, refs in _candidates(ctx).items():
@@ -73,8 +76,8 @@ def analyze_domains(ctx: AnalysisContext) -> list[Finding]:
                                    "it is flagged so the analyst can check it visually.", ref, EvidenceStatus.VERIFIED,
                                    {"host": host, "unicode": uni}, signal_group=grp))
 
-        if reg in watch_regs:
-            continue  # the genuine domain (or a subdomain of it)
+        if reg in watch_regs or reg in owned:
+            continue  # the genuine domain (or a subdomain of it), or one the brand itself operates
 
         sk = skeleton(label_uni)
         tokens = {t for t in re.split(r"[.\-_]", (sub + "." + label_uni).casefold()) if t}

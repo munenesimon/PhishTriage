@@ -72,3 +72,21 @@ lives in `config/scoring_rules.json`; content rules are English only.
 * INS-016 now also covers PDF hidden text; weights unchanged.
 * The corpus is unchanged (no corpus sample has a PDF attachment with inspection on); the lab message scores
   100 (103 before caps) with Gmail trusted and inspection on.
+
+## Round 7: real Outlook mail (rules 1.5.0-rc2)
+Three genuine Microsoft messages (Azure newsletters forwarded from a test tenant) scored High 42. Causes and fixes:
+* **LKD-003** compared `onmicrosoft.com` with Microsoft's own name. Domains a watched brand operates are now skipped by
+  the lookalike rules (`detection.domain.brand_owned_domains`: onmicrosoft.com, sharepoint.com, office.net,
+  googlemail.com, googleusercontent.com, paypalobjects.com, amazonses.com, licdn.com, fbcdn.net). Link rules still
+  apply to them, because attackers host pages on SharePoint and similar services.
+* **New SND-010** (low, 5 points): the sender uses a default cloud-tenant address (`*.onmicrosoft.com`,
+  `detection.domain.free_tenant_domains`). Free tenants are a common phishing source; trials and tests use them too.
+* **URL-011** fired on image addresses (Outlook lists them in the plain-text body) whose path contained "account".
+  Images, stylesheets, scripts, fonts and media files are no longer treated as sign-in links.
+* **CNT-010** added up hidden preview lines across six attached newsletters (339 characters) and rated them medium.
+  Severity now depends on the largest amount hidden in any one message (200 characters or a link); every place is
+  still listed.
+
+Result: the sample scores Low 9 (SND-010, plus low hidden-text and invisible-character notes). The labelled corpus is
+unchanged: no false positives, no false negatives, no score drift. Each fix has a paired test showing the phishing
+pattern it must still catch (tests/test_calibration_real_mail.py).

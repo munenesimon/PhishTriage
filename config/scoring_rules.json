@@ -1,5 +1,5 @@
 {
-  "version": "1.5.0-rc1",
+  "version": "1.5.0-rc2",
   "status": "calibrated against tests/fixtures/labelled_corpus (see docs/CALIBRATION.md); re-run tools/corpus_eval after any change",
   "detection": {
     "domain": {
@@ -7,7 +7,10 @@
       "edit_distance_min_label_length": 6,
       "max_edit_distance": 1,
       "long_label_min_length": 9,
-      "long_label_edit_distance": 2
+      "long_label_edit_distance": 2,
+      "brand_owned_domains": ["onmicrosoft.com", "sharepoint.com", "office.net", "googlemail.com",
+                              "googleusercontent.com", "paypalobjects.com", "amazonses.com", "licdn.com", "fbcdn.net"],
+      "free_tenant_domains": ["onmicrosoft.com"]
     },
     "url": {
       "max_percent_encoded_ratio": 0.25,
@@ -169,6 +172,7 @@
     "INS-011": 0,
     "CNT-009": 14,
     "SND-009": 20,
+    "SND-010": 5,
     "INS-012": {
       "medium": 14,
       "high": 25

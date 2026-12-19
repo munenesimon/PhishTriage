@@ -64,12 +64,9 @@ indicators and decoded payloads. See ATTACHMENT_INSPECTION.md.
 real Outlook files (a message with six attached emails and large attachments, a non-English bounce carrying the
 original, and a draft without transport headers).
 
-## Calibration leads from real mail (to review)
-* LKD-003 rates `onmicrosoft.com` as a lookalike of `microsoft.com`. It is Microsoft's own tenant domain; attackers
-  do send from free tenants, so it needs its own signal ("sent from a Microsoft 365 trial tenant"), not a lookalike.
-* URL-011 ("sign-in style link") fires on image URLs whose path contains words like "account".
-* Legitimate marketing mail hides a preview line with `display:none`; CNT-010 already says so, but repeated across
-  attached newsletters it adds up.
+## Calibration from real mail: DONE (rules 1.5.0-rc2)
+Brand-owned domains no longer count as lookalikes, new SND-010 for tenant senders, image links are not sign-in
+links, hidden text is judged per message. See CALIBRATION.md, round 7.
 
 ## Not yet implemented
 * PDF reader gaps: text covered by later images/shapes or clipped away, annotation/form-field text, LZW streams,

@@ -16,8 +16,24 @@ def _reg(addrs: list[Address]) -> set[str]:
     return {registrable_domain(a.domain) for a in addrs if a.domain}
 
 
+def _tenant_findings(ctx: AnalysisContext) -> list[Finding]:
+    """The sender uses a free cloud-tenant address (e.g. name.onmicrosoft.com) rather than an organisation's domain."""
+    tenants = {registrable_domain(d) for d in ctx.det("domain", "free_tenant_domains", [])}
+    top = ctx.parsed.top
+    for label, group in (("From", top.from_), ("Return-Path", top.return_path), ("Reply-To", top.reply_to)):
+        for a in group:
+            if a.domain and registrable_domain(a.domain) in tenants:
+                return [Finding("SND-010", Category.SENDER, Severity.LOW, "Sender uses a default cloud-tenant address",
+                                f"{a.domain} is a default Microsoft 365 tenant domain. Anyone can create one in minutes, so "
+                                "phishing campaigns often send from them; established organisations usually send from "
+                                "their own domain. Legitimate trials, tests and small organisations use them too.",
+                                f"header:{label}", EvidenceStatus.VERIFIED, {"domain": a.domain},
+                                signal_group="sender-infra")]
+    return []
+
+
 def analyze_headers(ctx: AnalysisContext) -> list[Finding]:
-    out: list[Finding] = _relay_findings(ctx)
+    out: list[Finding] = _relay_findings(ctx) + _tenant_findings(ctx)
     for rec in ctx.parsed.messages:
         out.extend(_analyze_message(ctx, rec))
     return out
