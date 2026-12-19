@@ -29,6 +29,7 @@ from engine.ip_intelligence import GeoIP, clean_path, geo_text, locate_all, row_
 from engine.ingest import UPLOAD_TYPES
 from engine.pipeline import BatchResult, IngestError, analyze_eml, analyze_paste, analyze_upload
 from engine.risk_scoring import score_text
+from engine.scanners import ClamAV, ScannerError, load_yara_rules
 from integrations.findings import freshness_summary, result_age
 from integrations.base import ProviderError
 from integrations.manager import build_plan
@@ -247,6 +248,10 @@ def render_enrichment(report: dict, settings: Settings, repo: Repository) -> Non
                 for i in plan.items:
                     st.code(f"{i.provider}  {i.indicator_type}  {i.indicator}", language=None)
             st.text("Never sent: file contents, message text, recipient addresses, your own domains, private IPs.")
+            if "urlscan" in disclosure:
+                st.warning(f"URLScan.io will open these web pages in its own browser if it has no recent scan of them "
+                           f"({user.urlscan_visibility} scan). The site sees a visit from URLScan, not from you, but a "
+                           "phishing kit may notice that its link was checked.")
             names = ", ".join(PROVIDER_CLASSES[n].display_name for n in disclosure)
             ok = st.checkbox(f"I understand these indicators will be sent to {names}", key=f"consent_{ref}")
             if st.button("Start lookups", type="primary", disabled=not ok or active, key=f"start_{ref}"):
@@ -276,6 +281,29 @@ def render_enrichment(report: dict, settings: Settings, repo: Repository) -> Non
                       for o in results], hide_index=True, width="stretch")
         st.caption("Cached results keep their original check time; 'age now' shows how old each answer is. "
                    "Conflicting verdicts are kept side by side, never averaged.")
+
+
+def render_scanners(report: dict) -> None:
+    sc = report.get("scanners") or {}
+    if not sc:
+        return
+    st.subheader("Local scanners")
+    labels = {"clamav": "ClamAV", "yara": "YARA"}
+    for name, sec in sc.items():
+        if sec["status"] == "unavailable":
+            st.warning(f"{labels.get(name, name)}: not run. {sec['note']} This is unknown, not clean.")
+            continue
+        rows = []
+        for r in sec["results"]:
+            if name == "clamav":
+                found = ", ".join(r.get("signatures", [])) or "-"
+            else:
+                found = ", ".join(f"{m['rule']} ({m['severity']})" for m in r.get("matches", [])) or "-"
+            rows.append({"scanner": labels.get(name, name), "target": r["ref"], "name": r["name"],
+                         "result": r["status"].replace("_", " "), "found": found, "note": r.get("note", "")})
+        if rows:
+            show_table(rows)
+    st.caption("'clean' and 'no match' only mean nothing known was found; they are not proof that a file is safe.")
 
 
 def render_inspection(report: dict) -> None:
@@ -486,6 +514,7 @@ def render_report(report: dict, settings: Settings, repo: Repository) -> None:
                        "flags": ", ".join(x["filename_flags"] + x.get("content_flags", [])), "note": x["note"]}
                       for x in msg["attachments"]], hide_index=True, width="stretch")
         st.caption("Attachments are never run or stored. Archive contents are examined only if you enabled inspection.")
+        render_scanners(report)
         render_inspection(report)
     with tabs[7]:
         render_exports(report, settings, repo)
@@ -661,6 +690,42 @@ def page_settings(settings: Settings, repo: Repository) -> None:
         st.success("Saved. New investigations will use these settings.")
 
     st.divider()
+    st.subheader("Local scanners (optional)")
+    st.caption("Scan attachments on this computer with ClamAV and your own YARA rules. Files stay in memory and are "
+               "passed to ClamAV on its standard input; nothing is uploaded. A scanner that is missing or fails is "
+               "reported as unknown, never as clean.")
+    scfg = load_user_config(settings.data_dir)
+    av_on = st.checkbox("Scan attachments with ClamAV", scfg.scanners.get("clamav", False), key="sc_clamav",
+                        help="Install ClamAV and run freshclam to get signatures. clamdscan (with the ClamAV service "
+                             "running) is much faster than clamscan, which loads its database every time.")
+    av_path = st.text_input("ClamAV program (optional)", scfg.clamav_path, key="sc_clamav_path",
+                            placeholder=r"C:\Program Files\ClamAV\clamdscan.exe  (leave empty to search PATH)")
+    yara_on = st.checkbox("Scan attachments and the message with YARA rules", scfg.scanners.get("yara", False), key="sc_yara")
+    yara_dir = st.text_input("YARA rules folder", scfg.yara_rules_dir, key="sc_yara_dir",
+                             placeholder=r"C:\Users\you\yara-rules  (all .yar and .yara files inside)")
+    c1, c2, c3 = st.columns(3)
+    if c1.button("Save scanner settings"):
+        scfg.scanners = {"clamav": av_on, "yara": yara_on}
+        scfg.clamav_path, scfg.yara_rules_dir = clean_path(av_path), clean_path(yara_dir)
+        save_user_config(settings.data_dir, scfg)
+        st.success("Saved. New investigations will use these scanners.")
+    if c2.button("Check ClamAV"):
+        clam = ClamAV.locate(clean_path(av_path))
+        if clam is None:
+            st.error("ClamAV was not found. Install it, or give the full path to clamdscan or clamscan.")
+        else:
+            try:
+                st.success(f"Found: {clam.version()}")
+            except ScannerError as exc:
+                st.error(str(exc))
+    if c3.button("Check YARA rules"):
+        try:
+            _, n = load_yara_rules(clean_path(yara_dir))
+            st.success(f"{n} rule file(s) compiled.")
+        except ScannerError as exc:
+            st.error(str(exc))
+
+    st.divider()
     st.subheader("Offline IP geolocation (optional)")
     st.caption("Point these at GeoLite2 .mmdb files you downloaded yourself under MaxMind's terms (they are not bundled). "
                "Lookups are local; nothing is sent anywhere. Results are shown as context only and never scored.")
@@ -698,6 +763,26 @@ def page_settings(settings: Settings, repo: Repository) -> None:
         if enabled != cfg.providers_enabled.get(name, False):
             cfg.providers_enabled[name] = enabled
             changed = True
+        if name == "virustotal":
+            st.caption("Lookups only: PhishTriage never uploads files or submits URLs to VirusTotal. The free public API "
+                       "allows 500 requests a day and 4 a minute and must not be used in commercial products or services.")
+            ack = st.checkbox("I have read VirusTotal's terms and my use is allowed under them",
+                              cfg.virustotal_terms_acknowledged, key="vt_terms")
+            if ack != cfg.virustotal_terms_acknowledged:
+                cfg.virustotal_terms_acknowledged = ack
+                changed = True
+        if name == "urlscan":
+            st.caption("Used only for full URLs you approve per investigation. An existing scan is reused when there is "
+                       "one; otherwise URLScan's browser visits the page.")
+            options = ["private", "unlisted", "public"]
+            vis = st.selectbox("Visibility of new scans", options, options.index(cfg.urlscan_visibility), key="us_vis",
+                               help="private: only you. unlisted: shared with URLScan's security partners. "
+                                    "public: anyone can find it, including the URL.")
+            if vis != "private":
+                st.warning("Non-private scans share the full URL (which may contain a personal token) with others.")
+            if vis != cfg.urlscan_visibility:
+                cfg.urlscan_visibility = vis
+                changed = True
         st.text("API key: " + ("stored" if store.has(name) else "not set"))
         st.text_input(f"{cls.display_name} API key", type="password", key=f"key_{name}", placeholder="paste key, then press Save key")
         c1, c2, c3 = st.columns(3)
@@ -714,7 +799,7 @@ def page_settings(settings: Settings, repo: Repository) -> None:
                 except SecretStoreError as exc:
                     st.error(str(exc))
         with c3:
-            if st.button("Test key", key=f"test_key_{name}", help="Sends the public address 8.8.8.8 to the provider to check the key."):
+            if st.button("Test key", key=f"test_key_{name}", help=cls.key_test_note):
                 try:
                     key = store.get(name)
                     if not key:

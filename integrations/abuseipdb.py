@@ -20,6 +20,7 @@ from integrations.base import (
 class AbuseIPDB(Provider):
     name = "abuseipdb"
     display_name = "AbuseIPDB"
+    key_test_note = "Sends the public address 8.8.8.8 to check the key."
     supported_types = frozenset({"ip"})
     BASE = "https://api.abuseipdb.com/api/v2"
 

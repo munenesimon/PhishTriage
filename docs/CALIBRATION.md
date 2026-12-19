@@ -105,3 +105,15 @@ SND-009 was unverified and the only threat-intelligence hit was AbuseIPDB "suspi
 
 The lab message with your settings: risk High 91 (unchanged), confidence Medium (was High). With Gmail as a trusted
 receiving system: High and High. Risk scores did not change; the corpus is unchanged.
+
+## Round 9: Phase 7 weights (rules 1.6.0-rc1)
+* **AV-001 (ClamAV detection) 35, HIGH.** A signature match is direct evidence about the file itself; on its own it
+  places a message in the Medium band, and with any delivery or sender signal it reaches High. Deliberately below a
+  provider "malicious" consensus, because desktop ClamAV signatures include potentially-unwanted and heuristic
+  detections.
+* **YAR-001 low 5 / medium 15 / high 25.** Rules are written by the user, so their author sets the severity; the
+  weights keep one rule from reaching High alone.
+* **SCN-001 0.** A scanner that did not run is uncertainty, not evidence. It is reported but never scored.
+* VirusTotal and URLScan feed the existing provider weighting (each indicator once, agreement bonus, no summing).
+  VirusTotal gives no confidence figure, so only a malicious verdict can raise confidence (rules from round 8).
+* Corpus re-run with scanners off: unchanged results (scanner findings only appear when a scanner is switched on).

@@ -18,6 +18,7 @@ from engine.email_parser import IngestError, ParsedMessage, parse_eml
 from engine.ingest import SourceMessage, Unpacked, from_paste, unpack
 from engine.findings import Category, EvidenceStatus, Finding, Severity
 from engine.inspection import empty_inspection, inspect_message, inspection_findings
+from engine.scanners import scan_message
 from engine.ip_intelligence import annotate_report, geoip_from_settings
 from reports.report_generator import build_report, write_json_report
 
@@ -65,17 +66,20 @@ def analyze_eml(
     limits = settings.limits
     if source and source.get("fidelity") == "converted":   # base64-encoding Outlook's attachments adds about a third
         limits = dataclasses.replace(limits, max_eml_bytes=limits.max_eml_bytes * 3 // 2)
-    parsed = parsed or parse_eml(raw, limits, keep_payloads=user.inspect_attachments)   # 1-2: acquire + parse
+    keep = user.inspect_attachments or any(user.scanners.values())     # bytes stay in memory only, never on disk
+    parsed = parsed or parse_eml(raw, limits, keep_payloads=keep)        # 1-2: acquire + parse
     if source:
         parsed.source = source
     analysis = run_local_analysis(AnalysisContext.build(parsed, user, rules, dns_txt))   # 3: analyse
+    # Opt-in local ClamAV / YARA. Runs BEFORE inspection, which releases the attachment bytes when it is done.
+    scan_found, scanners = scan_message(parsed, user)
     inspection = empty_inspection(False)
     inspection_found: list[Finding] = []
     if user.inspect_attachments:                                            # opt-in: contents of ZIP-type attachments
         inspection = {"enabled": True, "results": inspect_message(parsed, isolate=isolate_inspection,
                                                                   max_attachments=settings.limits.inspect_max_attachments)}
         inspection_found = inspection_findings(inspection["results"])
-    assessment, findings = assess(parsed, _parse_findings(parsed) + analysis.findings + inspection_found, rules,  # 5: correlate
+    assessment, findings = assess(parsed, _parse_findings(parsed) + analysis.findings + inspection_found + scan_found, rules,  # 5
                                   analysis.authentication)
     rules_version = str(rules.get("version", "unknown"))
     reference = new_reference()
@@ -93,6 +97,8 @@ def analyze_eml(
                               rules_version=rules_version, assessment=assessment,
                               authentication=analysis.authentication, inspection=inspection,
                               hidden=analysis.hidden)
+        if scanners:
+            report["scanners"] = scanners
         geo = geoip_from_settings(user.geoip_city_db, user.geoip_asn_db, geoip_factory)
         if geo is not None:                 # offline country/AS notes for public IPs: informational, never scored
             try:

@@ -122,6 +122,9 @@ def _walk(obj: Any, key: str = "") -> Any:
 def redact_report(report: dict[str, Any]) -> dict[str, Any]:
     r = copy.deepcopy(report)
     msg = r.get("message", {})
+    for sec in (r.get("scanners") or {}).values():            # attachment names can identify people
+        for res in sec.get("results", []):
+            res["name"] = redact_text(res.get("name", ""))
     src = r.get("investigation", {}).get("source")
     if isinstance(src, dict):                       # notes can quote attachment names; the container is a file name
         src["notes"] = [redact_text(n) for n in src.get("notes", [])]

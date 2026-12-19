@@ -53,6 +53,7 @@ investigation; a failure while writing removes any partial files.
 | 0 Unpack | `ingest.py`, `msg_reader.py` | Detects the format from the content: `.eml`, Outlook `.msg`, Apple Mail `.emlx`, mbox (up to 200 messages, 200 MB) or pasted source. Records a **source** with a fidelity: *original* bytes, *converted* (`.msg`) or *pasted*. |
 | 1-2 Acquire and parse | `email_parser.py` | Parses the original bytes with hard limits (25 MB, nesting depth 3, 50 attachments, 500 MIME parts, 10 s). Records the Received chain and relays, attachments with their real type by content, and SHA-256 hashes. Keeps attachment bytes in memory only when inspection is on. |
 | 3 Analyse | `analysis.py` and the analysers | Each analyser receives an `AnalysisContext` and returns `Finding`s. See the analysers below. |
+| 3b Scan (opt-in) | `scanners.py` | Local ClamAV (stdin) and YARA on attachments and the message source. A missing scanner is SCN-001 (unknown, not clean, never scored). |
 | 4 Inspect (opt-in) | `inspection.py` | Static inspection of PDF, ZIP and Office attachments in a separate process. See Isolation. |
 | 5 Correlate and score | `correlation.py`, `risk_scoring.py` | Combines all findings into a risk band, a score, a separate confidence level, a rationale and recommended actions. |
 | 6 Report and store | `report_generator.py`, `database/repository.py` | Builds the JSON report, optionally adds offline GeoIP notes, writes it and saves the investigation. |
@@ -144,6 +145,9 @@ disk or stored.
 |---|---|---|
 | Threat-intelligence lookups (`integrations/`) | Public IPs, registrable domains and hashes; URLs only if explicitly approved | Provider enabled in Settings, then per-investigation approval of a plan showing exactly what will be sent |
 | DNS lookups and local DKIM | DNS queries for the sending domain | Settings checkboxes, off by default |
+| VirusTotal (`integrations/virustotal.py`) | Lookups of hashes, public IPs, registrable domains, approved URLs. Never uploads | Terms acknowledgement in Settings, then the per-investigation plan |
+| URLScan (`integrations/urlscan.py`) | Approved full URLs only. Reuses a recent scan, otherwise submits one (private by default); URLScan's browser then visits the page | Settings visibility (warned when not private), the per-investigation plan |
+| Local ClamAV and YARA (`engine/scanners.py`) | Nothing | Settings checkboxes, off by default |
 | Offline GeoIP | Nothing; reads local `.mmdb` files | Paths set in Settings |
 
 `integrations/manager.py` builds an `EnrichmentPlan` from the stored report (private addresses, your own domains,
@@ -187,8 +191,8 @@ to `127.0.0.1` with XSRF protection on and usage statistics off (`.streamlit/con
 
 | Folder | Role |
 |---|---|
-| `engine/` | Parsing, analysers, inspection, scoring, correlation, redaction, pipeline |
-| `integrations/` | Provider framework, AbuseIPDB and OTX adapters, the enrichment plan and manager |
+| `engine/` | Ingestion, parsing, analysers, local scanners, inspection, scoring, correlation, redaction, pipeline |
+| `integrations/` | Provider framework, AbuseIPDB, OTX, VirusTotal and URLScan adapters, the enrichment plan and manager |
 | `database/` | Models, connection and migrations, repository |
 | `reports/` | JSON and PDF reports, exports |
 | `config/` | Settings, user settings, scoring rules, secrets, logging |

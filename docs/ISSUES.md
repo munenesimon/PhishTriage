@@ -68,10 +68,15 @@ original, and a draft without transport headers).
 Brand-owned domains no longer count as lookalikes, new SND-010 for tenant senders, image links are not sign-in
 links, hidden text is judged per message. See CALIBRATION.md, round 7.
 
+## Phase 7: DONE (rules 1.6.0-rc1)
+VirusTotal (lookups only, terms gate), URLScan (approved URLs, search first, private by default), local ClamAV and
+YARA scanning. See ENRICHMENT.md and CALIBRATION.md, round 9.
+
 ## Not yet implemented
 * PDF reader gaps: text covered by later images/shapes or clipped away, annotation/form-field text, LZW streams,
   encrypted PDFs (reported as unknown).
-* Phase 7: VirusTotal, URLScan, ClamAV/YARA. Sandbox hand-off (Windows Sandbox config with networking disabled) is a possible add-on.
+* Phase 7 follow-ups: YARA/ClamAV on individual archive members; sandbox hand-off (Windows Sandbox config with
+  networking disabled) is a possible add-on.
 * Phase 8: process-isolated parsing, security test suite, packaging, release docs.
 * Licence file (Apache-2.0 proposed; awaiting your confirmation).
 

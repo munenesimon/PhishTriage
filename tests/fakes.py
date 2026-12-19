@@ -30,8 +30,17 @@ class FakeSession:
         self.queue = list(responses)
         self.calls: list[dict[str, Any]] = []
 
+    def request(self, method, url, headers=None, params=None, data=None, timeout=None, allow_redirects=True, stream=False):
+        self.calls.append(dict(method=method, url=url, headers=headers or {}, params=params or {}, timeout=timeout,
+                               allow_redirects=allow_redirects, stream=stream,
+                               json=json.loads(data) if data else None))
+        item = self.queue.pop(0) if len(self.queue) > 1 else self.queue[0]
+        if isinstance(item, BaseException):
+            raise item
+        return item
+
     def get(self, url, headers=None, params=None, timeout=None, allow_redirects=True, stream=False):
-        self.calls.append(dict(url=url, headers=headers or {}, params=params or {}, timeout=timeout,
+        self.calls.append(dict(method="GET", url=url, headers=headers or {}, params=params or {}, timeout=timeout,
                                allow_redirects=allow_redirects, stream=stream))
         item = self.queue.pop(0) if len(self.queue) > 1 else self.queue[0]
         if isinstance(item, BaseException):

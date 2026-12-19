@@ -125,11 +125,23 @@ class HttpClient:
         self.session, self.timeout, self.user_agent = session, timeout, user_agent
 
     def get(self, url: str, *, headers: dict[str, str], params: dict[str, Any] | None = None) -> HttpResponse:
+        return self._send("GET", url, headers=headers, params=params)
+
+    def post(self, url: str, *, headers: dict[str, str], json_body: dict[str, Any]) -> HttpResponse:
+        return self._send("POST", url, headers={**headers, "Content-Type": "application/json"},
+                          data=json.dumps(json_body).encode("utf-8"))
+
+    def _send(self, method: str, url: str, *, headers: dict[str, str], params: dict[str, Any] | None = None,
+              data: bytes | None = None) -> HttpResponse:
         import requests
         hdrs = {"User-Agent": self.user_agent, **headers}
         try:
-            r = self.session.get(url, headers=hdrs, params=params, timeout=self.timeout,
-                                 allow_redirects=False, stream=True)
+            kwargs: dict[str, Any] = {"headers": hdrs, "timeout": self.timeout, "allow_redirects": False, "stream": True}
+            if params is not None:
+                kwargs["params"] = params
+            if data is not None:
+                kwargs["data"] = data
+            r = self.session.request(method, url, **kwargs)
             try:
                 chunks, size = [], 0
                 for chunk in r.iter_content(chunk_size=65536):
@@ -182,6 +194,7 @@ class Provider(ABC):
     display_name: str = ""
     supported_types: frozenset[str] = frozenset()
     quality_note: str = ""
+    key_test_note: str = "Makes one small request to check the key."
 
     def __init__(self, api_key: str, http: HttpClient | None = None, limiter: RateLimiter | None = None) -> None:
         self._api_key = api_key

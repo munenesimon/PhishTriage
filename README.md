@@ -18,8 +18,8 @@ Rule-based and transparent: no ML, chatbot, cloud account or API key needed for 
 
 **Status: Phases 1-6 of 8.** Safe ingestion, local analysis (sender, authentication, content, URLs, lookalike
 domains, attachments, optional local DKIM), explainable scoring with separate risk and confidence, PDF/JSON reports
-with defanged and redacted modes, history, backup and restore, and optional threat-intelligence lookups (AbuseIPDB, OTX), opt-in static inspection of PDF, ZIP and Office attachments (hidden text, active content, encoded payloads), and an offline IP Locator with optional GeoLite2 country/AS notes
-that you approve per investigation. VirusTotal, URLScan, ClamAV/YARA (Phase 7) and release hardening (Phase 8) are not built yet. See `docs/ISSUES.md`.
+with defanged and redacted modes, history, backup and restore, and optional threat-intelligence lookups (AbuseIPDB, OTX, VirusTotal lookups only, URLScan for approved URLs), optional local ClamAV and YARA scanning, opt-in static inspection of PDF, ZIP and Office attachments (hidden text, active content, encoded payloads), and an offline IP Locator with optional GeoLite2 country/AS notes
+that you approve per investigation. Release hardening (Phase 8) is not built yet. See `docs/ISSUES.md`.
 
 A risk band is a triage aid, never a verdict. Missing or unknown results are not evidence a message is safe.
 

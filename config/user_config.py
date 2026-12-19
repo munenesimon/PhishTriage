@@ -26,6 +26,9 @@ class UserConfig:
     virustotal_terms_acknowledged: bool = False
     urlscan_visibility: str = "private"   # private | unlisted | public (non-private needs explicit consent)
     scanners: dict[str, bool] = field(default_factory=lambda: {"clamav": False, "yara": False})
+    # Local scanners. Empty clamav_path = find clamdscan/clamscan on PATH. yara_rules_dir = a folder of .yar files.
+    clamav_path: str = ""
+    yara_rules_dir: str = ""
     # Opens archive attachments IN MEMORY in a separate restricted process. Never extracts to disk or executes.
     inspect_attachments: bool = False
     # Optional OFFLINE GeoIP databases (MaxMind .mmdb files the user obtained themselves). Empty = not configured.
@@ -58,6 +61,9 @@ class UserConfig:
         base.urlscan_visibility = vis if vis in ("private", "unlisted", "public") else "private"
         base.inspect_attachments = bool(raw.get("inspect_attachments", False))
         for key in ("geoip_city_db", "geoip_asn_db"):
+            v = raw.get(key, "")
+            setattr(base, key, str(v).strip().strip('"').strip("'").strip()[:500] if isinstance(v, str) else "")
+        for key in ("clamav_path", "yara_rules_dir"):
             v = raw.get(key, "")
             setattr(base, key, str(v).strip().strip('"').strip("'").strip()[:500] if isinstance(v, str) else "")
         sc = raw.get("scanners")

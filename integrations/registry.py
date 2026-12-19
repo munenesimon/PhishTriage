@@ -6,8 +6,11 @@ from config.user_config import UserConfig
 from integrations.abuseipdb import AbuseIPDB
 from integrations.base import Provider
 from integrations.otx import OTX
+from integrations.urlscan import URLScan
+from integrations.virustotal import VirusTotal
 
-PROVIDER_CLASSES: dict[str, type[Provider]] = {"abuseipdb": AbuseIPDB, "otx": OTX}
+PROVIDER_CLASSES: dict[str, type[Provider]] = {"abuseipdb": AbuseIPDB, "otx": OTX, "virustotal": VirusTotal,
+                                               "urlscan": URLScan}
 
 
 def build_providers(user: UserConfig, store: SecretStore) -> tuple[dict[str, Provider], dict[str, str]]:
@@ -25,5 +28,8 @@ def build_providers(user: UserConfig, store: SecretStore) -> tuple[dict[str, Pro
         if not key:
             unavailable[name] = "enabled but no API key is stored"
             continue
-        usable[name] = cls(key)
+        if name == "virustotal" and not user.virustotal_terms_acknowledged:
+            unavailable[name] = "its terms of use have not been acknowledged in Settings"
+            continue
+        usable[name] = URLScan(key, visibility=user.urlscan_visibility) if name == "urlscan" else cls(key)
     return usable, unavailable

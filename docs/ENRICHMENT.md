@@ -1,4 +1,4 @@
-# Threat-intelligence lookups (Phase 6)
+# Threat-intelligence lookups and local scanners (Phases 6 and 7)
 
 Optional. Off by default. The core investigation never depends on them.
 
@@ -7,7 +7,7 @@ Optional. Off by default. The core investigation never depends on them.
 |---|---|
 | Public IP addresses | yes (to providers that handle IPs) |
 | Domains | the **registrable domain only** (not subdomains, which can carry per-victim identifiers) |
-| Full URLs | **no**, unless you tick "Also send full URLs" (they can contain tokens or personal data) |
+| Full URLs | **no**, unless you tick "Also send full URLs" (they can contain tokens or personal data). URLScan only ever receives approved URLs |
 | Attachment hashes (SHA-256) | yes. The files themselves are never uploaded, and are not even stored |
 | Message text, recipients, your own domains, private IPs, well-known brand domains | never |
 
@@ -43,16 +43,53 @@ works. Otherwise a local file is used and the Settings page says plainly that it
 never written to the database, reports, `settings.json` or logs; the field is emptied after saving; errors never
 contain key material; HTTP redirects are disabled so a key header can never be forwarded to another host.
 
+## VirusTotal (lookups only)
+* Reads existing reports for hashes, public IPs, registrable domains and (approved) URLs. **It never uploads a file and
+  never submits a URL for scanning.** No record (404) is `unknown`.
+* Verdict: 3 or more engines flag it as malicious → `malicious`; 1-2 malicious or 2+ suspicious → `suspicious`;
+  otherwise `unknown` (never `clean`). VirusTotal gives no confidence figure, so none is shown; the counts are.
+* The free public API allows 500 requests a day and 4 a minute, and **must not be used in commercial products or
+  services**. Settings will not enable it until you tick that your use is allowed under VirusTotal's terms.
+
+## URLScan.io (approved URLs only)
+* First searches for a scan of the same URL in the last 30 days and reuses it. Only if none exists does it submit a
+  new scan, which makes **URLScan's own browser visit the page** (PhishTriage still never fetches it).
+* New scans are **private** by default. Unlisted or public scans can be seen by URLScan's researchers or by anyone;
+  Settings warns when you choose them, and the enrichment confirmation says URLScan will visit the page.
+* Waits up to 90 s for a result; if the scan is still running the result is `unknown` with a note. A deleted scan
+  (410) is an error, not a result. Verdict: URLScan's malicious flag → `malicious`; score 50+ → `suspicious`;
+  otherwise `unknown`.
+
+## Local scanners: ClamAV and YARA (no network)
+Settings > Local scanners. Both are off by default and run on this computer only.
+* **ClamAV:** uses `clamdscan` (faster, needs the daemon) or `clamscan`, found on PATH or at the path you give. Each
+  attachment is passed on standard input; nothing is written to disk. A detection is AV-001 (high). Keep signatures
+  current with `freshclam`; *Check ClamAV* shows the engine and signature version.
+* **YARA:** compiles every `.yar`/`.yara` file in the folder you choose (rules are not shipped). Attachments and the
+  message source are scanned, 10 s each. A match is YAR-001, with severity from the rule's `meta: severity`
+  (low/medium/high, default medium).
+* **A scanner that is missing, broken or times out is SCN-001, "unknown, not clean", and is never scored.** "No
+  match" is not proof of safety either; the report says so.
+* Scanning happens before attachment inspection and the bytes are released afterwards. Archive members are not yet
+  scanned individually (only the archive file itself).
+* Redacted exports keep scanner results but redact attachment names.
+
 ## Provider details checked against official or widely-used documentation
 * **AbuseIPDB:** `GET https://api.abuseipdb.com/api/v2/check`, parameters `ipAddress` and `maxAgeInDays`, `Key` header,
   `data.abuseConfidenceScore`, HTTP 429 with `Retry-After`. The adapter only calls CHECK and never reports an IP.
 * **OTX:** `GET https://otx.alienvault.com/api/v1/indicators/{type}/{indicator}/general`, `X-OTX-API-KEY` header,
   `pulse_info.count`; types IPv4, IPv6, domain, hostname, url, file.
+* **VirusTotal v3:** `x-apikey` header; `GET /files/{hash}`, `/ip_addresses/{ip}`, `/domains/{domain}`,
+  `/urls/{id}` where id is the unpadded URL-safe base64 of the URL; `data.attributes.last_analysis_stats`.
+* **URLScan:** `API-Key` header; `GET /api/v1/search/?q=`, `POST /api/v1/scan/` with `url` and `visibility`,
+  `GET /api/v1/result/{uuid}/` (404 while pending, 410 when deleted).
 
 ## Still to confirm against the live services when you add real keys
 * OTX: exact rate limits; the status code for a bad key (401 and 403 are both treated as invalid key); how URL
   indicators should be encoded in the path; whether "whitelist" appears in `validation` as assumed.
 * AbuseIPDB: the free-tier daily limit (the client-side guard of 1000/day is a conservative default, not a promise).
+* VirusTotal: how the 4/minute limit is enforced (the client waits up to 65 s), and the exact error for a quota hit.
+* URLScan: real scan durations (the 15 s first wait and 90 s limit are defaults), and per-account visibility limits.
 * Free tiers and terms change. A key of your own does not override a provider's restrictions.
 
 ## Adding keys later

@@ -264,6 +264,24 @@ def build_pdf(report: dict[str, Any], path: Path, *, raw_indicators: bool = Fals
 
     # --- provider results
     pr = report.get("provider_results") or []
+    scanners = report.get("scanners") or {}
+    if scanners:
+        story.append(Paragraph("Local scanners", st["h2"]))
+        labels = {"clamav": "ClamAV", "yara": "YARA"}
+        for name, sec in scanners.items():
+            if sec.get("status") == "unavailable":
+                story.append(Paragraph(safe(f"{labels.get(name, name)}: not run. {sec.get('note', '')} Unknown, not clean.", 300), st["small"]))
+                continue
+            rows = [_hdr(["Scanner", "Target", "Result", "Found"], st)]
+            for r in sec.get("results", []):
+                found = (", ".join(r.get("signatures", [])) if name == "clamav"
+                         else ", ".join(f"{m['rule']} ({m['severity']})" for m in r.get("matches", []))) or "-"
+                rows.append([Paragraph(safe(labels.get(name, name)), st["cell"]), Paragraph(safe(f"{r['ref']} {r['name']}", 120), st["cell"]),
+                             Paragraph(safe(r["status"].replace("_", " ") + (f" ({r['note']})" if r.get("note") else ""), 160), st["cell"]),
+                             Paragraph(safe(found, 300), st["cell"])])
+            story.append(_table(rows, [22 * mm, 55 * mm, 45 * mm, W - 122 * mm], st))
+        story.append(Paragraph("'Clean' and 'no match' only mean nothing known was found; they are not proof that a file is safe.", st["small"]))
+
     story.append(Paragraph("Threat-intelligence results", st["h2"]))
     if pr:
         gen = inv.get("generated_at")

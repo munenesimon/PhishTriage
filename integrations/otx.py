@@ -22,6 +22,7 @@ from integrations.base import (
 class OTX(Provider):
     name = "otx"
     display_name = "AlienVault OTX"
+    key_test_note = "Sends the public address 8.8.8.8 to check the key."
     supported_types = frozenset({"ip", "domain", "url", "file_hash"})
     BASE = "https://otx.alienvault.com/api/v1/indicators"
 
