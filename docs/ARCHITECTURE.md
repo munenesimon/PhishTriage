@@ -1,6 +1,8 @@
 # Architecture
 
-This describes PhishTriage as the code stands (app 1.5.0-dev1, rules 1.5.0-rc1, database schema v3). Open design
+This describes PhishTriage as the code stands. Current versions are defined in one place each: the app in
+`config/settings.py` (`APP_VERSION`), the rules in `config/scoring_rules.json` (`version`) and the database schema in
+`database/connection.py` (migrations); every report records the app and rules versions it was made with. Open design
 questions are listed at the end; they are not decided here.
 
 ## At a glance
@@ -194,7 +196,7 @@ to `127.0.0.1` with XSRF protection on and usage statistics off (`.streamlit/con
 
 ## Testing
 
-`pytest` runs the whole suite (616 tests at the time of writing). It covers: each analyser and rule, the scoring and
+`pytest` runs the whole suite. It covers: each analyser and rule, the scoring and
 confidence logic, header provenance including forged headers, parsing limits, inspector containment and its output
 whitelist, PDF and Office parsing against generated and deliberately hostile files, redaction, storage, migrations,
 and the UI rendering hostile text safely. New safety checks are also verified by breaking them on purpose and
