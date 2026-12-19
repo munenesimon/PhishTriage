@@ -40,8 +40,13 @@ BAND_LABEL = {"low": "LOW", "medium": "MEDIUM", "high": "HIGH", "inconclusive": 
 
 
 TABLE_CSS = """<style>
-[data-testid="stTable"] td, [data-testid="stTable"] th { vertical-align: top; }
-[data-testid="stTable"] td *, [data-testid="stTable"] th * { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; max-width: none !important; }
+/* Tables must never hide content: they fit the column and every cell wraps, including long unbroken strings such as
+   hashes, base64 and URLs. !important is needed because Streamlit's own table styles come later and set nowrap. */
+[data-testid="stTable"] table { width: 100% !important; max-width: 100% !important; }
+[data-testid="stTable"] td, [data-testid="stTable"] th {
+  vertical-align: top; white-space: normal !important; overflow-wrap: anywhere !important; }
+[data-testid="stTable"] td *, [data-testid="stTable"] th * {
+  white-space: pre-wrap !important; overflow-wrap: anywhere !important; max-width: 100% !important; }
 </style>"""
 
 

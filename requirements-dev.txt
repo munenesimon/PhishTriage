@@ -4,3 +4,4 @@ cryptography>=42   # tests generate DKIM keys
 pytest>=8.0
 pypdf>=4.0         # tests read generated PDFs
 pip-audit
+playwright>=1.40  # optional: browser layout test (tests/test_ui_layout.py); then: python -m playwright install chromium
