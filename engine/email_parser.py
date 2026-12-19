@@ -159,6 +159,9 @@ class ParsedMessage:
     incomplete: bool
     raw: bytes = field(repr=False, default=b"")   # original bytes; never serialised
     relays: list[dict[str, Any]] = field(default_factory=list)   # hops from the top message's Received chain
+    # Where the bytes came from (engine/ingest.py): format, fidelity (original / converted / pasted), notes.
+    source: dict[str, Any] = field(default_factory=lambda: {"format": "eml", "label": "Email file (.eml)",
+                                                           "fidelity": "original", "notes": []})
 
     @property
     def top(self) -> MessageRecord:

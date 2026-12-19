@@ -49,6 +49,7 @@ def build_report(
             "rules_version": rules_version,
             "source_filename": source_filename,
             "message_sha256": parsed.sha256,
+            "source": parsed.source,
         },
         "message": message,
         "findings": [f.to_dict() for f in findings],

@@ -2,8 +2,9 @@
 (Enrichment runs separately and asynchronously; see jobs/.)"""
 from __future__ import annotations
 
+import dataclasses
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
@@ -14,6 +15,7 @@ from engine.analysis import run_local_analysis
 from engine.context import AnalysisContext, load_rules
 from engine.correlation import assess
 from engine.email_parser import IngestError, ParsedMessage, parse_eml
+from engine.ingest import SourceMessage, Unpacked, from_paste, unpack
 from engine.findings import Category, EvidenceStatus, Finding, Severity
 from engine.inspection import empty_inspection, inspect_message, inspection_findings
 from engine.ip_intelligence import annotate_report, geoip_from_settings
@@ -51,6 +53,7 @@ def analyze_eml(
     user_config: UserConfig | None = None, rules: dict[str, Any] | None = None,
     dns_txt: Callable[..., Any] | None = None, parsed: ParsedMessage | None = None,
     isolate_inspection: bool = True, geoip_factory: Callable[[str], Any] | None = None,
+    source: dict[str, Any] | None = None, evidence: tuple[bytes, str] | None = None,
 ) -> InvestigationResult:
     """Run the pipeline on uploaded bytes. Raises IngestError for rejected input.
 
@@ -59,7 +62,12 @@ def analyze_eml(
     settings.ensure_dirs()
     user = user_config or load_user_config(settings.data_dir)
     rules = rules or load_rules()
-    parsed = parsed or parse_eml(raw, settings.limits, keep_payloads=user.inspect_attachments)   # 1-2: acquire + parse
+    limits = settings.limits
+    if source and source.get("fidelity") == "converted":   # base64-encoding Outlook's attachments adds about a third
+        limits = dataclasses.replace(limits, max_eml_bytes=limits.max_eml_bytes * 3 // 2)
+    parsed = parsed or parse_eml(raw, limits, keep_payloads=user.inspect_attachments)   # 1-2: acquire + parse
+    if source:
+        parsed.source = source
     analysis = run_local_analysis(AnalysisContext.build(parsed, user, rules, dns_txt))   # 3: analyse
     inspection = empty_inspection(False)
     inspection_found: list[Finding] = []
@@ -75,9 +83,10 @@ def analyze_eml(
     written: list[Path] = []
     try:
         eml_path: Path | None = None
-        if settings.retain_original_eml:
-            eml_path = settings.evidence_dir / f"{reference}.eml"
-            eml_path.write_bytes(parsed.raw)
+        if settings.retain_original_eml:            # keep what the analyst provided (e.g. the .msg itself)
+            data, suffix = evidence or (parsed.raw, ".eml")
+            eml_path = settings.evidence_dir / f"{reference}{suffix}"
+            eml_path.write_bytes(data)
             written.append(eml_path)
 
         report = build_report(parsed, findings, reference=reference, source_filename=filename,
@@ -112,4 +121,42 @@ def analyze_eml(
     return InvestigationResult(reference, inv_id, report, json_path, parsed)
 
 
-__all__ = ["analyze_eml", "InvestigationResult", "IngestError", "load_rules_version"]
+@dataclass
+class BatchResult:
+    """Everything analysed from one upload or paste: one result per message, plus what was skipped and why."""
+    format: str
+    results: list[InvestigationResult] = field(default_factory=list)
+    skipped: list[tuple[str, str]] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+
+
+def _run_batch(unpacked: Unpacked, settings: Settings, repo: Repository, evidence_suffix: str | None,
+               container: bytes | None, **kw: Any) -> BatchResult:
+    out = BatchResult(unpacked.format, skipped=list(unpacked.skipped), notes=list(unpacked.notes))
+    single = len(unpacked.messages) == 1
+    for m in unpacked.messages:
+        evidence = (container, evidence_suffix) if single and container is not None and evidence_suffix else None
+        try:
+            out.results.append(analyze_eml(m.raw, m.label, settings, repo, source=m.source, evidence=evidence, **kw))
+        except IngestError as exc:
+            if single:
+                raise
+            out.skipped.append((m.label, str(exc)))
+    return out
+
+
+def analyze_upload(data: bytes, filename: str, settings: Settings, repo: Repository, **kw: Any) -> BatchResult:
+    """Any supported file: .eml, Outlook .msg, Apple Mail .emlx or an mbox mailbox (analysed as a batch).
+    Raises IngestError when nothing in the file can be analysed."""
+    unpacked = unpack(data, filename, settings.limits)
+    suffix = {"msg": ".msg", "emlx": ".emlx"}.get(unpacked.format, ".eml")
+    return _run_batch(unpacked, settings, repo, suffix, data if unpacked.format in ("msg", "emlx") else None, **kw)
+
+
+def analyze_paste(text: str, settings: Settings, repo: Repository, **kw: Any) -> BatchResult:
+    """Raw message source pasted as text."""
+    return _run_batch(from_paste(text), settings, repo, None, None, **kw)
+
+
+__all__ = ["analyze_eml", "analyze_upload", "analyze_paste", "BatchResult", "InvestigationResult", "IngestError",
+           "load_rules_version"]

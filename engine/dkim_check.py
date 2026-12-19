@@ -52,7 +52,12 @@ def verify_local_dkim(ctx: AnalysisContext) -> tuple[list[Finding], dict[str, An
         return out, summary
 
     reason = ""
-    if not ctx.user.local_dkim_enabled:
+    fidelity = ctx.parsed.source.get("fidelity", "original")
+    if fidelity != "original":
+        reason = ("the message was converted from Outlook's format, so the exact signed bytes are not available"
+                  if fidelity == "converted" else
+                  "the message was pasted as text, so line endings or encoding may differ from the signed original")
+    elif not ctx.user.local_dkim_enabled:
         reason = "local DKIM verification is disabled in settings"
     elif not ctx.user.dns_lookups_enabled:
         reason = "DNS lookups are disabled (they would reveal the signing domain to your resolver)"

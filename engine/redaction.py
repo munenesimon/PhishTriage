@@ -122,6 +122,10 @@ def _walk(obj: Any, key: str = "") -> Any:
 def redact_report(report: dict[str, Any]) -> dict[str, Any]:
     r = copy.deepcopy(report)
     msg = r.get("message", {})
+    src = r.get("investigation", {}).get("source")
+    if isinstance(src, dict):                       # notes can quote attachment names; the container is a file name
+        src["notes"] = [redact_text(n) for n in src.get("notes", [])]
+        src["container"] = redact_text(src.get("container", ""))
 
     for rec in msg.get("messages", []):
         for key in ("from", "to", "cc", "reply_to", "return_path", "sender"):

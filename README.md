@@ -1,12 +1,13 @@
 # PhishTriage
 
-PhishTriage is a Python-based, local-first phishing investigation and triage tool. It analyses `.eml` files, evaluates
+PhishTriage is a Python-based, local-first phishing investigation and triage tool. It analyses `.eml`, Outlook `.msg`, Apple Mail
+`.emlx` and mbox mailbox files (or pasted message source), evaluates
 email headers and authentication indicators, checks IP and domain reputation (opt-in, with your consent for each
 investigation), inspects nested attachments, and identifies suspicious or concealed content. It generates evidence-based
 risk assessments and investigation reports, with SQLite storage for locally managed investigation data to help reduce
 unnecessary exposure of sensitive information.
 
-The project is designed to evolve beyond `.eml` files, with planned support for additional email formats, email services
+The project is designed to evolve further, with planned support for email services
 and standalone file investigations. Its extensible architecture aims to bring multiple sources of potentially malicious
 content into a unified investigation and triage workflow.
 
@@ -67,7 +68,7 @@ python -m tools.corpus_eval      # labelled corpus: bands, false positives/negat
 - Email HTML is never rendered; it is shown as escaped source.
 - Attachments are never executed, previewed or stored (metadata and hashes only).
 - Input is bounded: 25 MB, nesting depth 3, 50 attachments, parse timeout. Hitting a limit marks the result incomplete.
-- Original `.eml` retention is OFF by default.
+- Original file retention (the `.eml`, `.msg` or `.emlx` as provided) is OFF by default.
 - SQLite is not encrypted: use full-disk encryption. File deletion is not forensic erasure.
 
 ## Layout

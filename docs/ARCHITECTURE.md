@@ -42,11 +42,13 @@ flowchart TD
 
 ## Investigation pipeline
 
-`engine/pipeline.py::analyze_eml` runs the stages in order. A failure in one analyser is recorded and never aborts the
+`engine/pipeline.py::analyze_upload` (files) and `analyze_paste` (pasted source) first turn the input into one or
+more RFC 822 messages (`engine/ingest.py`), then `analyze_eml` runs the stages below for each message. A failure in one analyser is recorded and never aborts the
 investigation; a failure while writing removes any partial files.
 
 | Stage | Module | What it does |
 |---|---|---|
+| 0 Unpack | `ingest.py`, `msg_reader.py` | Detects the format from the content: `.eml`, Outlook `.msg`, Apple Mail `.emlx`, mbox (up to 200 messages, 200 MB) or pasted source. Records a **source** with a fidelity: *original* bytes, *converted* (`.msg`) or *pasted*. |
 | 1-2 Acquire and parse | `email_parser.py` | Parses the original bytes with hard limits (25 MB, nesting depth 3, 50 attachments, 500 MIME parts, 10 s). Records the Received chain and relays, attachments with their real type by content, and SHA-256 hashes. Keeps attachment bytes in memory only when inspection is on. |
 | 3 Analyse | `analysis.py` and the analysers | Each analyser receives an `AnalysisContext` and returns `Finding`s. See the analysers below. |
 | 4 Inspect (opt-in) | `inspection.py` | Static inspection of PDF, ZIP and Office attachments in a separate process. See Isolation. |
@@ -64,6 +66,21 @@ investigation; a failure while writing removes any partial files.
 | `domain_analyzer.py`, `domains.py`, `watchlist.py` | Lookalike, confusable and internationalised domains against brands and your own domains |
 | `attachment_analyzer.py` | Name, declared type and real type disagreeing, risky types, PDF markers. Metadata only |
 | `hidden_content.py` | Text a reader cannot see in the email (CSS tricks, invisible characters) and base64 that decodes to something meaningful |
+
+### Input formats and fidelity
+
+| Format | How it is read | Fidelity | DKIM re-check |
+|---|---|---|---|
+| `.eml` | As is | original | Yes (opt-in) |
+| `.emlx` (Apple Mail) | Length prefix and trailing property list removed; message bytes unchanged | original | Yes (opt-in) |
+| mbox | Split on `From ` lines that start the file or follow an empty line; `>From ` quoting undone; each message analysed separately and shown in a batch summary | original | Yes (opt-in) |
+| Outlook `.msg` | `msg_reader.py`, a reader written for this project on `olefile` (BSD). Keeps the transport headers Outlook saved, rebuilds the body from plain-text, HTML or compressed-RTF properties, adds attachments and unwraps attached messages | converted | No: not the signed bytes |
+| Pasted source | Text from a mail client's "show original" view | pasted | No: line endings or encoding may differ |
+
+When Outlook did not save the transport headers (drafts, sent items, some exports), headers are rebuilt from the
+message properties and the report says that no Received chain or authentication result is available. Limits in the
+`.msg` reader: 20,000 internal entries, 64 MB read, 50 attachments per message, messages nested 3 deep, 8 MB of
+decompressed RTF. When evidence retention is on, the file is kept as provided (for example the `.msg` itself).
 
 ## Findings and scoring
 
@@ -188,9 +205,9 @@ confirming a test fails. All test data is synthetic; no real mail is kept in the
 * **UI framework.** Streamlit reruns the page on each interaction, which limits animation and transitions. Alternatives
   are a local web app (for example FastAPI with a separate frontend) or a desktop wrapper around one. The engine is
   already separate from the UI, so this would replace only `app.py`.
-* **Input sources beyond `.eml`.** Outlook `.msg`, mailbox exports, standalone files and mailbox connections (IMAP,
-  Microsoft Graph, Gmail API) would need one ingestion interface in front of the parser. Mailbox connections also
-  bring sign-ins and access to real inboxes, which affects the local-first design.
+* **Further input sources.** File formats now share one ingestion layer (`ingest.py`). Standalone file
+  investigations and mailbox connections (IMAP, Microsoft Graph, Gmail API) would plug in there. Mailbox connections
+  also bring sign-ins and access to real inboxes, which affects the local-first design.
 * **Single user or team.** Today it is single-user and local; a shared deployment would change storage,
   authentication and redaction.
 * **Sandbox depth.** Static inspection only, or a later hand-off to a dynamic sandbox (Windows Sandbox or a VM).

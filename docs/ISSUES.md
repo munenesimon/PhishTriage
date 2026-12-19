@@ -59,6 +59,18 @@ malformed Office files inside archives reported as partial, and a test per row o
 Bounded in-house PDF reader in the isolated inspector: hidden text (INS-016), active content (INS-017), text
 indicators and decoded payloads. See ATTACHMENT_INSPECTION.md.
 
+## Input formats: DONE
+`.msg`, `.emlx`, mbox and pasted source (see ARCHITECTURE.md, "Input formats and fidelity"). Validated against three
+real Outlook files (a message with six attached emails and large attachments, a non-English bounce carrying the
+original, and a draft without transport headers).
+
+## Calibration leads from real mail (to review)
+* LKD-003 rates `onmicrosoft.com` as a lookalike of `microsoft.com`. It is Microsoft's own tenant domain; attackers
+  do send from free tenants, so it needs its own signal ("sent from a Microsoft 365 trial tenant"), not a lookalike.
+* URL-011 ("sign-in style link") fires on image URLs whose path contains words like "account".
+* Legitimate marketing mail hides a preview line with `display:none`; CNT-010 already says so, but repeated across
+  attached newsletters it adds up.
+
 ## Not yet implemented
 * PDF reader gaps: text covered by later images/shapes or clipped away, annotation/form-field text, LZW streams,
   encrypted PDFs (reported as unknown).

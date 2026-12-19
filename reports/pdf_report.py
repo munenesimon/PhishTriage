@@ -79,9 +79,21 @@ def build_pdf(report: dict[str, Any], path: Path, *, raw_indicators: bool = Fals
         ["Application / rules version", safe(f"{inv.get('app_version', '')} / {inv.get('rules_version', '')}")],
         ["Source file", safe(inv.get("source_filename", ""))],
         ["Message SHA-256", f'<font face="Courier">{safe(inv["message_sha256"])}</font>'],
+    ]
+    src = inv.get("source") or {}
+    if src:
+        fid = {"original": "original bytes", "converted": "converted, not the original bytes",
+               "pasted": "pasted text, may differ from the original bytes"}.get(src.get("fidelity"), src.get("fidelity", ""))
+        meta.append(["Input", safe(f"{src.get('label', '')} ({fid})" + (f", message {src['index']} of {src['total']}" if src.get("index") else ""))])
+        if src.get("container_sha256") and src.get("container_sha256") != inv["message_sha256"]:
+            meta.append([("Mailbox" if src.get("format") == "mbox" else "File") + " SHA-256",
+                         f'<font face="Courier">{safe(src["container_sha256"])}</font>'])
+    meta += [
         ["Indicators shown as", "raw text (analyst view; do not click or paste into a browser)" if raw_indicators else "defanged (hxxp, [.])"],
     ]
     story.append(_table([[Paragraph(f"<b>{k}</b>", st["cell"]), Paragraph(v, st["cell"])] for k, v in meta], [45 * mm, W - 45 * mm], st, header=False))
+    for note in (src.get("notes") or [])[:10]:
+        story.append(Paragraph(safe(note, 400), st["small"]))
 
     # --- assessment
     story.append(Paragraph("Assessment", st["h2"]))

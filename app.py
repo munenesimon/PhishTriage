@@ -12,6 +12,7 @@ Security notes
 from __future__ import annotations
 
 import json
+import logging
 import os
 from pathlib import Path
 
@@ -25,7 +26,8 @@ from database.repository import Repository, RestoreError
 from engine.defang import defang, defang_text, md_escape
 from engine.dkim_check import dkim_available
 from engine.ip_intelligence import GeoIP, clean_path, geo_text, locate_all, row_network, row_place
-from engine.pipeline import IngestError, analyze_eml
+from engine.ingest import UPLOAD_TYPES
+from engine.pipeline import BatchResult, IngestError, analyze_eml, analyze_paste, analyze_upload
 from engine.risk_scoring import score_text
 from integrations.findings import freshness_summary, result_age
 from integrations.base import ProviderError
@@ -38,6 +40,8 @@ st.set_page_config(page_title="PhishTriage", page_icon="🎣", layout="wide")
 
 BAND_LABEL = {"low": "LOW", "medium": "MEDIUM", "high": "HIGH", "inconclusive": "INCONCLUSIVE"}
 
+
+log = logging.getLogger("phishtriage.app")
 
 TABLE_CSS = """<style>
 /* Tables must never hide content: they fit the column and every cell wraps, including long unbroken strings such as
@@ -81,6 +85,10 @@ def get_services() -> tuple[Settings, Repository]:
         # One background worker per process (st.cache_resource survives Streamlit reruns)
         get_worker(settings, repo, lambda user: build_providers(user, secret_store(settings)))
     return settings, repo
+
+
+FIDELITY_TEXT = {"original": "original bytes", "converted": "converted; not the original bytes",
+                 "pasted": "pasted text; may differ from the original bytes"}
 
 
 def show_text(label: str, value: str) -> None:
@@ -406,6 +414,11 @@ def render_report(report: dict, settings: Settings, repo: Repository) -> None:
         show_text("Message SHA-256", inv["message_sha256"])
     with c3:
         show_text("Rules version", inv["rules_version"])
+    src = inv.get("source") or {"label": "Email file (.eml)", "fidelity": "original", "notes": []}
+    show_text("Source", f"{src['label']} ({FIDELITY_TEXT.get(src['fidelity'], src['fidelity'])})"
+              + (f", message {src['index']} of {src['total']}" if src.get("index") else ""))
+    for note in src.get("notes", []):
+        st.text("  " + note)                                    # may quote attachment names: plain text only
     if msg["incomplete"]:
         st.warning("Parsing limits were reached: analysis is incomplete and the result is treated as unknown where appropriate.")
 
@@ -485,22 +498,90 @@ def render_report(report: dict, settings: Settings, repo: Repository) -> None:
         st.text(f"- {line}")
 
 
+def _take_batch(batch: BatchResult, name: str) -> None:
+    """Remember what was analysed: one message opens directly, several open the batch summary."""
+    if len(batch.results) == 1 and not batch.skipped:
+        st.session_state["current"] = batch.results[0].reference
+        st.session_state.pop("batch", None)
+    else:
+        st.session_state["batch"] = {"name": name, "format": batch.format, "refs": [r.reference for r in batch.results],
+                                     "skipped": batch.skipped, "notes": batch.notes}
+        st.session_state.pop("current", None)
+
+
+def render_batch(b: dict, repo: Repository) -> None:
+    st.subheader(f"Mailbox: {len(b['refs'])} message(s) analysed")
+    st.text(b["name"])
+    for n in b["notes"]:
+        st.warning(n)
+    rows = []
+    for ref in b["refs"]:
+        r = repo.get_by_reference(ref)
+        if not r:
+            continue
+        a, top = r["assessment"], r["message"]["messages"][0]
+        sender = ", ".join(x["address"] for x in top.get("from", [])) or "(none)"
+        main = [c["rule_id"] for c in sorted(a.get("contributions", []), key=lambda c: -c["counted_points"])][:3]
+        rows.append({"no.": (r["investigation"].get("source") or {}).get("index", ""), "risk": a["risk_band"],
+                     "score": a["risk_score"], "confidence": a["confidence"], "from": sender,
+                     "subject": top.get("subject") or "(none)", "main findings": ", ".join(main) or "-", "reference": ref})
+    order = {"high": 0, "medium": 1, "low": 2}
+    rows.sort(key=lambda x: (order.get(x["risk"], 3), -x["score"]))
+    st.caption("Sorted by risk. Sender and subject are shown as plain text and defanged.")
+    show_table(rows)
+    if b["skipped"]:
+        st.caption("Not analysed")
+        show_table([{"message": label, "reason": why} for label, why in b["skipped"]])
+    if rows:
+        labels = {x["reference"]: f"#{x['no.']}  {x['risk'].upper()} {x['score']}  {x['subject'][:60]}" for x in rows}
+        pick = st.selectbox("Open a message", list(labels), format_func=lambda k: labels[k], key="batch_pick")
+        c1, c2 = st.columns(2)
+        if c1.button("Open", type="primary"):
+            st.session_state["current"] = pick
+        if c2.button("Close mailbox"):
+            st.session_state.pop("batch", None)
+            st.session_state.pop("current", None)
+            st.rerun()
+
+
 def page_analyze(settings: Settings, repo: Repository) -> None:
-    st.write("Upload the **original** `.eml` (do not forward it). Nothing leaves this device unless you enable lookups in Settings.")
-    up = st.file_uploader("Email file", type=["eml"], accept_multiple_files=False)
-    if up is not None and st.button("Analyse", type="primary"):
-        try:
-            with st.spinner("Analysing..."):
-                result = analyze_eml(up.getvalue(), up.name, settings, repo)
-            st.session_state["current"] = result.reference
-        except IngestError as exc:
-            st.error(str(exc))
-        except Exception:
-            st.error("Unexpected error while analysing this file. Details were written to the log.")
+    st.write("Analyse the **original** message: an `.eml`, an Outlook `.msg`, an Apple Mail `.emlx` or a whole mailbox "
+             "(`.mbox`). Do not forward it first. Nothing leaves this device unless you enable lookups in Settings.")
+    mode = st.radio("Input", ["Upload a file", "Paste message source"], horizontal=True, label_visibility="collapsed")
+    batch: BatchResult | None = None
+    try:
+        if mode == "Upload a file":
+            up = st.file_uploader("Email or mailbox file", type=UPLOAD_TYPES, accept_multiple_files=False,
+                                  help="A mailbox file without an extension (Thunderbird, Gmail Takeout) can be renamed "
+                                       "to .mbox. Outlook .msg files are converted; their DKIM signatures cannot be "
+                                       "re-checked.")
+            if up is not None and st.button("Analyse", type="primary"):
+                with st.spinner("Analysing..."):
+                    batch = analyze_upload(up.getvalue(), up.name, settings, repo)
+                name = up.name
+        else:
+            text = st.text_area("Raw message source", height=220, placeholder="Received: from ...\nFrom: ...\nSubject: ...",
+                                help="Gmail: More > Show original > Copy to clipboard. Outlook: File > Properties for the "
+                                     "headers, or View > View message source. Paste everything, headers first.")
+            if text.strip() and st.button("Analyse", type="primary"):
+                with st.spinner("Analysing..."):
+                    batch = analyze_paste(text, settings, repo)
+                name = "pasted message"
+    except IngestError as exc:
+        st.error(str(exc))
+    except Exception:
+        log.exception("Unexpected error while analysing input")
+        st.error("Unexpected error while analysing this input. Details were written to the log.")
+    if batch is not None:
+        _take_batch(batch, name)
+    if st.session_state.get("batch"):
+        render_batch(st.session_state["batch"], repo)
     ref = st.session_state.get("current")
     if ref:
         report = repo.get_by_reference(ref)
         if report:
+            if st.session_state.get("batch"):
+                st.divider()
             render_report(report, settings, repo)
 
 
