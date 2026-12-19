@@ -98,8 +98,10 @@ traceable to a finding:
 
 `correlation.py` keeps **risk** (how bad what was observed is) separate from **confidence** (how complete and
 trustworthy the evidence is). Confidence rises with verified authentication and with corroboration from independent
-sources of evidence (sender and delivery path, message text, links and domains, attachments). It falls for unverified
-evidence and incomplete analysis.
+sources of evidence (sender and authentication headers, message text, links and domains, attachments), and with
+strong external intelligence (a malicious verdict, or provider confidence of at least `confidence.min_provider_confidence`,
+default 50). It falls for unverified evidence (by two steps when a high-severity finding that adds to the score is
+unverified, since the sender could have forged it), conflicting provider verdicts and incomplete analysis.
 
 The labelled corpus (`tests/fixtures/labelled_corpus`, built by `tools/build_corpus.py`) pins expected bands, and
 `tools/corpus_eval.py` checks for false positives, false negatives and score drift whenever the rules change.

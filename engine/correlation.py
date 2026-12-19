@@ -87,15 +87,26 @@ def recommended_actions(band: str, findings: list[Finding], inconclusive: bool) 
 # both come from the delivery path (e.g. a fake-mailer relay is also why SPF fails), so they count once; URL and
 # domain findings describe the same links; attachment findings (incl. inspection) describe the same files.
 EVIDENCE_FAMILY = {
-    "sender": "sender and delivery path", "authentication": "sender and delivery path",
+    "sender": "sender and authentication headers", "authentication": "sender and authentication headers",
     "content": "message text", "url": "links and domains", "domain": "links and domains",
     "attachment": "attachments", "parsing": "message structure", "provider": "external intelligence",
 }
 
 
+def _strong_intel(o: dict[str, Any], min_conf: float) -> bool:
+    """A provider verdict worth trusting: malicious, or any verdict the provider itself is reasonably sure of."""
+    verdict, conf = o.get("verdict"), o.get("confidence")
+    if verdict == "malicious":
+        return True
+    return verdict in ("suspicious", "clean") and isinstance(conf, (int, float)) and conf >= min_conf
+
+
 def _confidence(parsed: ParsedMessage, findings: list[Finding], scored: dict[str, Any], band: str,
-                authentication: dict[str, Any], observations: list[dict[str, Any]], conflicts: bool) -> tuple[str, list[str]]:
+                authentication: dict[str, Any], observations: list[dict[str, Any]], conflicts: bool,
+                rules: dict[str, Any] | None = None) -> tuple[str, list[str]]:
     """Confidence = how complete and trustworthy the evidence is (not how bad the message looks)."""
+    cfg = (rules or {}).get("confidence", {})
+    min_intel = float(cfg.get("min_provider_confidence", 50))
     pts, reasons = 0, []
     contribs = [c for c in scored["contributions"] if c["category"] != "correlation"]
     direct = [c for c in contribs if c["counted_points"] >= 8]
@@ -115,7 +126,15 @@ def _confidence(parsed: ParsedMessage, findings: list[Finding], scored: dict[str
         reasons.append("+1: at least one authentication result is verified (trusted receiver or local DKIM)")
     else:
         reasons.append("0: no verified authentication evidence")
-    if any(f.evidence_status == EvidenceStatus.UNVERIFIED for f in findings):
+    unverified = [f for f in findings if f.evidence_status == EvidenceStatus.UNVERIFIED]
+    counted = {c.get("rule_id") for c in contribs if c["counted_points"] > 0}
+    serious = sorted({f.rule_id for f in unverified if f.severity == Severity.HIGH and f.rule_id in counted})
+    if serious:
+        # A high-severity point rests on evidence the sender could have written (e.g. a forged Received header).
+        pts -= 2
+        reasons.append(f"-2: high-severity evidence is unverified and could have been forged by the sender ({', '.join(serious)}); "
+                       "it counts half in the score, and its truth is unknown")
+    elif unverified:
         pts -= 1
         reasons.append("-1: some evidence is present but unverified (e.g. an Authentication-Results header that cannot be trusted)")
     families = sorted({EVIDENCE_FAMILY.get(c["category"], c["category"]) for c in direct
@@ -131,9 +150,15 @@ def _confidence(parsed: ParsedMessage, findings: list[Finding], scored: dict[str
         pts -= 1
         reasons.append("-1: the risk is built from weak signals in a single category")
     useful = [o for o in observations if o.get("verdict") in ("malicious", "suspicious", "clean")]
-    if useful:
+    strong = [o for o in useful if _strong_intel(o, min_intel)]
+    if strong:
         pts += 1
-        reasons.append("+1: external intelligence returned at least one usable verdict")
+        reasons.append(f"+1: external intelligence returned a strong verdict ({len(strong)} result(s): malicious, or provider "
+                       f"confidence {min_intel:g}/100 or more)")
+    elif useful:
+        best = max((o.get("confidence") or 0 for o in useful), default=0)
+        reasons.append(f"0: external intelligence was weak (best provider confidence {best:g}/100, below {min_intel:g}); "
+                       "it is shown but does not raise confidence")
     if conflicts:
         pts -= 1
         reasons.append("-1: providers returned conflicting verdicts")
@@ -166,7 +191,8 @@ def assess(parsed: ParsedMessage, findings: list[Finding], rules: dict[str, Any]
     if inconclusive_reason:
         band = "inconclusive"
 
-    confidence, reasons = _confidence(parsed, all_findings, scored, band, authentication, observations, bool(conflict_findings))
+    confidence, reasons = _confidence(parsed, all_findings, scored, band, authentication, observations, bool(conflict_findings),
+                                      rules)
     if band == "inconclusive":
         confidence = "low"
 

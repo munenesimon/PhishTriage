@@ -1,5 +1,5 @@
 {
-  "version": "1.5.0-rc2",
+  "version": "1.5.0-rc3",
   "status": "calibrated against tests/fixtures/labelled_corpus (see docs/CALIBRATION.md); re-run tools/corpus_eval after any change",
   "detection": {
     "domain": {
@@ -207,6 +207,9 @@
       "low": 3,
       "medium": 10
     }
+  },
+  "confidence": {
+    "min_provider_confidence": 50
   },
   "correlation": {
     "groups": {

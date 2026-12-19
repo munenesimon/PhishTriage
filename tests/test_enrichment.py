@@ -196,7 +196,7 @@ def test_malicious_result_raises_score_and_is_explained(settings, repo, inv):
     assert len(ti) == 1 and ti[0]["evidence"]["provider"] == "abuseipdb" and "100/100" in ti[0]["rationale"]
     assert r["provider_results"][0]["verdict"] == "malicious"
     assert any(c["rule_id"] == "TI-001" for c in a["contributions"])
-    assert any("usable verdict" in x for x in a["confidence_reasons"])
+    assert any("strong verdict" in x for x in a["confidence_reasons"])
     on_disk = json.loads(inv.json_report_path.read_text())
     assert on_disk["assessment"]["risk_score"] == a["risk_score"]           # JSON file kept in sync
 

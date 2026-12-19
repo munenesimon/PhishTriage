@@ -90,3 +90,18 @@ Three genuine Microsoft messages (Azure newsletters forwarded from a test tenant
 Result: the sample scores Low 9 (SND-010, plus low hidden-text and invisible-character notes). The labelled corpus is
 unchanged: no false positives, no false negatives, no score drift. Each fix has a paired test showing the phishing
 pattern it must still catch (tests/test_calibration_real_mail.py).
+
+## Round 8: confidence under uncertainty (rules 1.5.0-rc3)
+Prompted by a report on the lab message (no trusted receiving system, live lookups) that gave High confidence while
+SND-009 was unverified and the only threat-intelligence hit was AbuseIPDB "suspicious" at 29/100.
+* **Weak intelligence no longer raises confidence.** +1 needs a malicious verdict, or a suspicious/clean verdict with
+  provider confidence of at least 50 (`confidence.min_provider_confidence`). Weaker results are still shown and still
+  scored as before, and the breakdown says they were too weak to count.
+* **Unverified high-severity evidence costs two steps.** If a high-severity finding that adds to the score is
+  unverified (for example SND-009 from a Received header the sender could have written), confidence drops by 2 and the
+  finding is named. Unverified notes that add nothing to the score still cost 1.
+* **Clearer label.** The corroboration group is now "sender and authentication headers" (it was "sender and delivery
+  path", which suggested the delivery path had been verified).
+
+The lab message with your settings: risk High 91 (unchanged), confidence Medium (was High). With Gmail as a trusted
+receiving system: High and High. Risk scores did not change; the corpus is unchanged.
