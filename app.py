@@ -616,7 +616,9 @@ def render_report(report: dict, settings: Settings, repo: Repository) -> None:
         show_table([{"domain (defanged)": d} for d in msg["domains_defanged"]], hide_index=True, width="stretch")
         render_ip_table(report, settings)
         if msg.get("relays"):
-            st.caption("Mail relays from the Received chain (hop 1 = most recent, added by the receiving side)")
+            st.caption("Mail relays from the Received chain (hop 1 = most recent). These are what each server wrote; only "
+                       "hops added by your own trusted receiving system can be relied on, and anyone can add fake lower "
+                       "hops. They are context and are not scored.")
             show_table([{"hop": r["hop"], "from (as announced)": defang(r["from_host"]) if r["from_host"] else "",
                            "reverse DNS": defang(r["rdns"]) if r["rdns"] else "", "ip": defang(r["ip"]) if r["ip"] else "",
                            "network (country / AS)": geo_text(r.get("geo")), "received by": defang(r["by_host"])}
