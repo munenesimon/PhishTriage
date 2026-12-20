@@ -255,3 +255,20 @@ PhishTriage gave Medium 18 (only crypto and urgency wording). Fixes:
   `<U+2019>`); other scripts and emoji are still written as `<U+XXXX>` so look-alike letters stay visible.
 * Result: High 73 (SND-013, URL-018, CNT-006, CNT-007, CNT-003 and the three correlation findings). Earlier samples,
   the real newsletter and the corpus are unchanged.
+
+## Round 16: first batch measurement on a public corpus (rules 1.6.0-rc6)
+`tools/batch_eval.py` runs a folder of messages offline and summarises bands, the rules that counted and the
+lowest-scored messages. First run on the public, MIT-licensed `cw-l/message-corpus` (redacted real spam, scams and
+phishing; routing headers stripped; links defanged; not labelled further, and no legitimate mail):
+
+| Folder | Messages | High | Medium | Low |
+|---|---|---|---|---|
+| b037056b02c300ba (contains the samples used in rounds 11-15) | 287 | 10.1% | 17.8% | 72.1% |
+| cd73657af8d9165a (unseen) | 1,268 | 5.1% | 57.7% | 37.1% |
+
+Reading it: Low is not always wrong here (much of it is health or marketing spam, not phishing), but many clear
+phish scored 0 because the lure wording is phrased differently from the content patterns ("within the next 48
+hours", "add your payment details", "storage is full", "pay re-shipping taxes", "your refund bill is ready").
+CNT-010 (hidden text) fired on almost every message of the second folder: mostly genuine (median ~14,000 characters
+hidden with display:none, filter-evasion padding), but `font-size:1.5vw` was read as 1.5 px; CSS units are now
+converted. **Next step before broadening any wording rule: a legitimate-mail set**, so false alarms are measured too.

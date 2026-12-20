@@ -316,3 +316,13 @@ def test_white_text_is_hidden_only_against_a_white_or_near_white_background(html
     from engine.hidden_content import html_hidden_text
     found = [i for i in html_hidden_text(html) if i["technique"] == "white text"]
     assert bool(found) == hidden
+
+
+@pytest.mark.parametrize("size,hidden", [("1.5vw", False), ("0vw", True), ("1px", True), ("0.5em", False),
+                                         ("1pt", True), ("12px", False), ("1.5calc", False)])
+def test_font_size_units_are_converted_before_judging_tiny_text(size, hidden):
+    """Found in a real spam corpus: 'font-size:1.5vw' (readable) was read as 1.5 px and reported as hidden."""
+    from engine.hidden_content import html_hidden_text
+    found = [i for i in html_hidden_text(f'<p style="font-size:{size}">Visible headline text here</p>')
+             if i["technique"].startswith("font-size")]
+    assert bool(found) == hidden

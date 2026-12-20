@@ -90,12 +90,18 @@ def _style_map(style: str) -> dict[str, str]:
 
 
 def _px(value: str) -> float | None:
-    m = re.match(r"^\s*(-?[\d.]+)\s*(px|pt|em|rem|%)?", value or "")
+    """CSS length in pixels. Viewport units assume a small (400 px) phone screen and character units an 8 px glyph,
+    so a size only counts as tiny when it is tiny everywhere. Unknown units give None (not judged)."""
+    m = re.match(r"^\s*(-?[\d.]+)\s*([a-z%]*)", (value or "").lower())
     if not m:
         return None
-    n = float(m.group(1))
-    unit = m.group(2) or "px"
-    return n * {"px": 1, "pt": 1.33, "em": 16, "rem": 16, "%": 0.16}[unit]
+    try:
+        n = float(m.group(1))
+    except ValueError:
+        return None
+    factor = {"": 1, "px": 1, "pt": 1.33, "em": 16, "rem": 16, "%": 0.16, "vw": 4, "vh": 4, "vmin": 4, "vmax": 4,
+              "ch": 8, "ex": 8}.get(m.group(2))
+    return None if factor is None else n * factor
 
 
 def hiding_technique(style: dict[str, str], attrs: dict[str, str]) -> str:
