@@ -90,3 +90,31 @@ def test_no_table_is_wider_than_the_page(app_url, width):
             assert table_w <= box_w + 1, f"{tab} at {width}px: table {table_w}px wider than its {box_w}px column"
     page.close()
     assert checked > 0
+
+
+def test_short_values_and_headers_do_not_break_mid_word_on_a_wide_screen(app_url):
+    """Rule IDs, severities, statuses and column headers stay on one line at desktop width (user report: 'sever ity',
+    'medi um', 'SND- 009')."""
+    url, browser, eml = app_url
+    page = browser.new_page(viewport={"width": 1280, "height": 2000})
+    page.goto(url, wait_until="networkidle")
+    page.set_input_files("input[type=file]", str(eml))
+    page.wait_for_timeout(1500)
+    page.get_by_role("button", name="Analyse", exact=True).click()
+    page.get_by_role("tab", name="Findings", exact=True).first.wait_for(timeout=30000)
+    page.get_by_role("tab", name="Findings", exact=True).first.click()
+    page.wait_for_timeout(800)
+    res = page.evaluate("""() => {
+        const vis = [...document.querySelectorAll('[data-testid="stTable"]')].filter(e => e.offsetParent);
+        const lines = el => {               // distinct line positions of the text itself (not of wrapper boxes)
+            const tops = new Set(), w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+            for (let t = w.nextNode(); t; t = w.nextNode()) { const r = document.createRange(); r.selectNodeContents(t);
+                [...r.getClientRects()].filter(x => x.width > 0).forEach(x => tops.add(Math.round(x.top))); }
+            return tops.size; };
+        return vis.flatMap(t => [...t.querySelectorAll('td code, th')].map(el => [el.textContent.trim(), lines(el)]));
+    }""")
+    page.close()
+    values = {text for text, _ in res}
+    assert {"rule", "severity", "evidence"} <= values and any("-" in v and v[:3].isupper() for v in values)  # IDs
+    wrapped = [text for text, n in res if n > 1 and " " not in text]
+    assert not wrapped, f"broke mid-word: {wrapped}"

@@ -117,3 +117,15 @@ receiving system: High and High. Risk scores did not change; the corpus is uncha
 * VirusTotal and URLScan feed the existing provider weighting (each indicator once, agreement bonus, no summing).
   VirusTotal gives no confidence figure, so only a malicious verdict can raise confidence (rules from round 8).
 * Corpus re-run with scanners off: unchanged results (scanner findings only appear when a scanner is switched on).
+
+## Round 10: report review of the lab message (PT-20261220-DD2FA4)
+* **VirusTotal "suspicious" with "0 detections".** The verdict came from 2 or more engines voting *suspicious* with none
+  voting *malicious* (an intended rule), not from VirusTotal's reputation score. The report showed only the malicious
+  count as "detections". Findings now state the basis ("engine votes: 0 malicious, 2 suspicious, of N engines;
+  community reputation X (shown only, not used for the verdict); ... rests on 'suspicious' votes only"), and the
+  detections column shows both counts. Scoring is unchanged.
+* **"+2: corroborated by ... sender and authentication headers".** The calculation was right: three kinds of verified
+  evidence (the attachment, the message text, the Reply-To header). Sender and authentication headers still count as
+  one kind, because they are correlated, but the explanation now names what actually contributed, with rule IDs, e.g.
+  "attachments (ATT-002, INS-016); message text (CNT-009); sender headers (SND-001)". "Authentication" appears only when
+  an authentication finding contributed.

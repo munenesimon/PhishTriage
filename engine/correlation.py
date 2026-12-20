@@ -93,6 +93,18 @@ EVIDENCE_FAMILY = {
 }
 
 
+FAMILY_PART = {"sender": "sender headers", "authentication": "authentication results"}
+
+
+def _family_label(family: str, items: list[dict[str, Any]]) -> str:
+    """'sender headers (SND-001)' rather than the family's generic name."""
+    cats = {c["category"] for c in items}
+    if cats <= set(FAMILY_PART):
+        family = " and ".join(FAMILY_PART[k] for k in ("sender", "authentication") if k in cats)
+    ids = sorted({c.get("rule_id") for c in items if c.get("rule_id")})
+    return f"{family} ({', '.join(ids)})" if ids else family
+
+
 def _strong_intel(o: dict[str, Any], min_conf: float) -> bool:
     """A provider verdict worth trusting: malicious, or any verdict the provider itself is reasonably sure of."""
     verdict, conf = o.get("verdict"), o.get("confidence")
@@ -137,15 +149,19 @@ def _confidence(parsed: ParsedMessage, findings: list[Finding], scored: dict[str
     elif unverified:
         pts -= 1
         reasons.append("-1: some evidence is present but unverified (e.g. an Authentication-Results header that cannot be trusted)")
-    families = sorted({EVIDENCE_FAMILY.get(c["category"], c["category"]) for c in direct
-                       if c.get("evidence_status", "verified") == "verified"
-                       and c["category"] != "provider"})      # external intelligence has its own +1 below
+    # Sender and authentication headers count as ONE source (they are correlated), but the explanation names what
+    # actually contributed and the rule IDs, so 'authentication' is never implied when only a sender header was seen.
+    by_family: dict[str, list[dict[str, Any]]] = {}
+    for c in direct:
+        if c.get("evidence_status", "verified") == "verified" and c["category"] != "provider":   # intel has its own +1
+            by_family.setdefault(EVIDENCE_FAMILY.get(c["category"], c["category"]), []).append(c)
+    families = sorted(_family_label(fam, items) for fam, items in by_family.items())
     if len(families) >= 3:
         pts += 2
-        reasons.append(f"+2: corroborated by {len(families)} independent sources of verified evidence ({', '.join(families)})")
+        reasons.append(f"+2: corroborated by {len(families)} independent kinds of verified evidence: {'; '.join(families)}")
     elif len(families) == 2:
         pts += 1
-        reasons.append(f"+1: corroborated by 2 independent sources of verified evidence ({', '.join(families)})")
+        reasons.append(f"+1: corroborated by 2 independent kinds of verified evidence: {'; '.join(families)}")
     elif band in ("medium", "high") and (not contribs or max(c["weight"] for c in contribs) < 15):
         pts -= 1
         reasons.append("-1: the risk is built from weak signals in a single category")

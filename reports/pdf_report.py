@@ -22,7 +22,7 @@ from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Space
 from engine.defang import defang, defang_text
 from engine.ip_intelligence import geo_text, row_network, row_place
 from engine.risk_scoring import score_text
-from integrations.findings import freshness_summary, result_age
+from integrations.findings import detection_text, freshness_summary, result_age
 
 BAND_COLOURS = {"low": "#2e7d32", "medium": "#ef6c00", "high": "#c62828", "inconclusive": "#546e7a"}
 SEV_COLOURS = {"high": "#c62828", "medium": "#ef6c00", "low": "#6d6d6d", "info": "#9e9e9e"}
@@ -288,7 +288,7 @@ def build_pdf(report: dict[str, Any], path: Path, *, raw_indicators: bool = Fals
         story.append(Paragraph(safe("Freshness at report time: " + freshness_summary(pr, gen) + "."), st["small"]))
         rows = [_hdr(["Provider", "Indicator", "Verdict", "Detections", "Confidence", "Checked (UTC)", "Source / age"], st)]
         for o in pr:
-            rows.append([safe(o["provider"]), ind(o["indicator"]), safe(o["verdict"]), safe(o.get("detections") if o.get("detections") is not None else "-"),
+            rows.append([safe(o["provider"]), ind(o["indicator"]), safe(o["verdict"]), safe(detection_text(o)),
                          safe(o.get("confidence") if o.get("confidence") is not None else "-"), safe(o.get("checked_at", ""))[:19],
                          safe(("cache" if o.get("cache_status") == "cache" else "live") + (", " + result_age(o.get("checked_at"), gen) + " old" if result_age(o.get("checked_at"), gen) else ""))])
         story.append(_table(rows, [20 * mm, W - 123 * mm, 20 * mm, 18 * mm, 20 * mm, 28 * mm, 17 * mm], st))

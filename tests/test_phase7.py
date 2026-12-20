@@ -349,3 +349,55 @@ def test_an_empty_yara_folder_setting_says_what_to_do():
 def test_yara_severity_from_labels_and_yara_forge_scores(meta, expected):
     from engine.scanners import yara_severity
     assert yara_severity(meta) == expected
+
+
+# ---------------------------------------------------------------- review of report PT-20261220-DD2FA4 (lab message)
+def test_virustotal_suspicious_votes_only_are_explained_not_shown_as_zero_detections():
+    p, _ = vt(FakeResponse(200, stats(mal=0, sus=2)))
+    o = p.lookup("domain", "pashter.example").to_dict()
+    assert o["verdict"] == "suspicious"
+    basis = o["details"]["basis"]
+    assert "0 malicious, 2 suspicious, of 72 engines" in basis and "reputation -5 (shown only, not used" in basis
+    assert "rests on 'suspicious' votes only" in basis
+    from integrations.findings import detection_text, observations_to_findings
+    o.update(checked_at="2026-12-20T08:25:35+00:00", cache_status="live")
+    text = observations_to_findings([o])[0].rationale
+    assert "0 malicious, 2 suspicious" in text and "detection(s)" not in text
+    assert detection_text(o) == "0 malicious, 2 suspicious / 72"
+    assert detection_text({"detections": 18}) == "18" and detection_text({}) == "-"     # other providers unchanged
+
+
+def test_a_malicious_virustotal_verdict_does_not_claim_suspicious_votes_only():
+    p, _ = vt(FakeResponse(200, stats(mal=4, sus=0)))
+    assert "votes only" not in p.lookup("file_hash", SHA).details["basis"]
+
+
+def test_confidence_names_the_real_evidence_kinds_and_never_implies_authentication():
+    from engine.correlation import _family_label
+    snd = {"category": "sender", "rule_id": "SND-001"}
+    auth = {"category": "authentication", "rule_id": "AUTH-005"}
+    assert _family_label("sender and authentication headers", [snd]) == "sender headers (SND-001)"
+    assert _family_label("sender and authentication headers", [auth]) == "authentication results (AUTH-005)"
+    assert _family_label("sender and authentication headers", [snd, auth]) == \
+        "sender headers and authentication results (AUTH-005, SND-001)"
+    assert _family_label("attachments", [{"category": "attachment", "rule_id": "ATT-002"},
+                                         {"category": "attachment", "rule_id": "INS-016"}]) == "attachments (ATT-002, INS-016)"
+
+
+def test_confidence_reason_for_a_lab_like_message(settings, repo):
+    """Reply-To mismatch + extortion text + disguised attachment, no trusted receiver: +2 for three kinds of verified
+    evidence, worded without 'authentication'."""
+    from engine.pipeline import analyze_eml
+    import io, zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("word/document.xml", "<w:document/>")
+    raw = make([("From", "Boss <boss@sender.example>"), ("Reply-To", "x@other.example"), ("To", "me@corp.example"),
+                ("Subject", "Pay now")],
+               body="You must pay 0.5 bitcoin to my wallet within 48 hours.",
+               attachments=[(buf.getvalue(), "application", "pdf", "invoice.pdf")])
+    rep = repo.get_by_reference(analyze_eml(raw, "x.eml", settings, repo).reference)
+    reasons = rep["assessment"]["confidence_reasons"] if "confidence_reasons" in rep["assessment"] else rep["assessment"]["confidence"]["reasons"]
+    corr = next(r for r in reasons if "corroborated" in r)
+    assert corr.startswith("+2:") and "sender headers (SND-001)" in corr and "authentication" not in corr
+    assert "attachments (ATT-002" in corr and "message text (CNT-009)" in corr

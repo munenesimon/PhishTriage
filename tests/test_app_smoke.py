@@ -546,12 +546,13 @@ def test_pdf_lists_every_extracted_ip_and_redacted_pdf_drops_private_ones(app_en
 
 
 def shown(at):
-    """Every table on the page as a viewer sees it: the Markdown escapes added for safety are removed."""
+    """Every table on the page as a viewer sees it: Markdown escapes and the inline-code marking are removed."""
     import re as _re
     out = []
     for el in list(at.dataframe) + list(at.table):
         df = el.value.copy()
         if el.type == "table":
-            df = df.map(lambda v: _re.sub(r"\\([!-/:-@\[-`{-~])", r"\1", v) if isinstance(v, str) else v)
+            df = df.map(lambda v: _re.sub(r"\\([!-/:-@\[-`{-~])", r"\1", _re.sub(r"^`([^`]*)`$", r"\1", v))
+                        if isinstance(v, str) else v)              # short values are shown as inline code
         out.append(df)
     return out

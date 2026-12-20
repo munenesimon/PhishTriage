@@ -106,8 +106,14 @@ class VirusTotal(Provider):
         when = attrs.get("last_analysis_date")
         analysed = (datetime.fromtimestamp(when, timezone.utc).isoformat()
                     if isinstance(when, int) and not isinstance(when, bool) and 0 < when < 10**11 else None)
+        reputation = attrs.get("reputation")
+        basis = (f"engine votes: {mal} malicious, {sus} suspicious, of {engines} engines"
+                 + (f"; community reputation {reputation} (shown only, not used for the verdict)"
+                    if isinstance(reputation, int) and not isinstance(reputation, bool) else ""))
+        if verdict == "suspicious" and mal == 0:
+            basis += "; no engine called it malicious, so this rests on 'suspicious' votes only"
         details = {"malicious": mal, "suspicious": sus, "engines": engines, "last_analysis": analysed,
-                   "reputation": clip(attrs.get("reputation"))}
+                   "reputation": clip(reputation), "basis": basis}
         if indicator_type == "file_hash":
             details.update(type=clip(attrs.get("type_description")), name=clip(attrs.get("meaningful_name")))
         return Observation(self.name, indicator, indicator_type, verdict, detections=mal, confidence=None,

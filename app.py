@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from pathlib import Path
 
 import streamlit as st
@@ -30,7 +31,7 @@ from engine.ingest import UPLOAD_TYPES
 from engine.pipeline import BatchResult, IngestError, analyze_eml, analyze_paste, analyze_upload
 from engine.risk_scoring import score_text
 from engine.scanners import ClamAV, ScannerError, load_yara_rules
-from integrations.findings import freshness_summary, result_age
+from integrations.findings import detection_text, freshness_summary, result_age
 from integrations.base import ProviderError
 from integrations.manager import build_plan
 from integrations.registry import PROVIDER_CLASSES, build_providers
@@ -52,6 +53,13 @@ TABLE_CSS = """<style>
   vertical-align: top; white-space: normal !important; overflow-wrap: anywhere !important; }
 [data-testid="stTable"] td *, [data-testid="stTable"] th * {
   white-space: pre-wrap !important; overflow-wrap: anywhere !important; max-width: 100% !important; }
+/* Headers and short single-word values (rule IDs, severities, statuses) never break mid-word; only long text does.
+   show_table marks short values as inline code, restyled here to look like plain text. */
+[data-testid="stTable"] td code { background: none !important; border: 0 !important; padding: 0 !important;
+  font: inherit !important; color: inherit !important; }
+@media (min-width: 640px) {      /* on phones fitting the screen matters more, so short values may still wrap there */
+  [data-testid="stTable"] td code { white-space: nowrap !important; overflow-wrap: normal !important; }
+  [data-testid="stTable"] th, [data-testid="stTable"] th * { overflow-wrap: normal !important; word-break: normal !important; } }
 </style>"""
 
 
@@ -59,7 +67,17 @@ def show_table(rows, **_ignored) -> None:
     """Read-only tables wrap their text onto as many lines as needed, so no cell content is cut off.
 
     SECURITY: st.table renders each cell as Markdown, so every value is escaped first (see md_escape)."""
-    st.table([{k: md_escape(v) for k, v in row.items()} for row in rows], hide_index=True)
+    st.table([{k: table_cell(v) for k, v in row.items()} for row in rows], hide_index=True)
+
+
+SHORT_TOKEN = re.compile(r"[A-Za-z0-9_:#+-]{1,24}")
+
+
+def table_cell(value) -> str:
+    """A short single token made only of safe characters (no dots, slashes or @, so it cannot look like a link) is shown
+    as inline code so it never wraps mid-word; everything else goes through md_escape and may wrap anywhere."""
+    text = "" if value is None else str(value)
+    return f"`{text}`" if SHORT_TOKEN.fullmatch(text) else md_escape(text)
 
 
 def secret_store(settings: Settings) -> SecretStore:
@@ -274,7 +292,7 @@ def render_enrichment(report: dict, settings: Settings, repo: Repository) -> Non
     if results:
         st.subheader("Provider results")
         show_table([{"provider": o["provider"], "type": o["indicator_type"], "indicator (defanged)": defang(o["indicator"]),
-                       "verdict": o["verdict"], "detections": o.get("detections"), "provider confidence": o.get("confidence"),
+                       "verdict": o["verdict"], "detections": detection_text(o), "provider confidence": o.get("confidence"),
                        "checked (UTC)": o["checked_at"][:19], "age now": result_age(o["checked_at"]),
                        "source": "cache" if o.get("cache_status") == "cache" else "live",
                        "error": (o.get("error") or {}).get("message", ""), "reference": o.get("reference") or ""}

@@ -48,6 +48,14 @@ NAMES = {"abuseipdb": "AbuseIPDB", "otx": "AlienVault OTX", "virustotal": "Virus
          "clamav": "ClamAV", "yara": "YARA"}
 
 
+def detection_text(o: dict[str, Any]) -> str:
+    """What the detections column shows: both engine vote counts when the provider gives them (VirusTotal)."""
+    d = o.get("details") or {}
+    if isinstance(d.get("malicious"), int) and isinstance(d.get("suspicious"), int):
+        return f"{d['malicious']} malicious, {d['suspicious']} suspicious" + (f" / {d['engines']}" if d.get("engines") else "")
+    return "-" if o.get("detections") is None else str(o["detections"])
+
+
 def observations_to_findings(observations: Iterable[dict[str, Any]]) -> list[Finding]:
     out = []
     for o in observations:
@@ -57,7 +65,10 @@ def observations_to_findings(observations: Iterable[dict[str, Any]]) -> list[Fin
         bits = []
         if o.get("confidence") is not None:
             bits.append(f"provider confidence score {o['confidence']:g}/100")
-        if o.get("detections") is not None:
+        basis = (o.get("details") or {}).get("basis")
+        if basis:                                              # the provider says exactly what the verdict rests on
+            bits.append(str(basis)[:300])
+        elif o.get("detections") is not None:
             bits.append(f"{o['detections']} report(s)/detection(s)")
         evidence = {k: o.get(k) for k in ("provider", "indicator", "indicator_type", "verdict", "detections", "confidence",
                                           "checked_at", "cache_status", "reference")}

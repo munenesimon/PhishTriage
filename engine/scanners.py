@@ -139,8 +139,8 @@ def load_yara_rules(folder: str) -> tuple[Any, int]:
         raise ScannerError("YARA needs the 'yara-python' package (pip install yara-python).") from None
     root = Path(folder)
     if not folder:
-        raise ScannerError("No YARA rules folder is set. Type the full path of a folder of .yar files in the box above "
-                           "(the grey text is only a hint).")
+        raise ScannerError("No YARA rules folder is set. Set a folder of .yar files in Settings > Local "
+                           "scanners (the grey text in that box is only a hint).")
     if not root.is_dir():
         raise ScannerError("The YARA rules folder does not exist.")
     files = sorted(p for p in root.rglob("*") if p.suffix.lower() in (".yar", ".yara") and p.is_file())[:MAX_YARA_FILES]
