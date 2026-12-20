@@ -183,7 +183,7 @@ def test_microsoft_style_authentication_results_without_authserv_id():
 
 def test_report_says_why_there_are_no_lookups_and_when_there_is_nothing_to_scan():
     from integrations.findings import lookup_status_text
-    assert "were not run" in lookup_status_text({}) and "Enrichment tab" in lookup_status_text({})
+    assert "were not run" in lookup_status_text({}) and "Lookups tab" in lookup_status_text({})
     assert "returned no results" in lookup_status_text({"enriched_at": "2026-12-20T09:05:00+00:00"})
 
 

@@ -66,7 +66,7 @@ def lookup_status_text(investigation: dict[str, Any]) -> str:
         return (f"Threat-intelligence lookups were run (last at {str(when)[:16].replace('T', ' ')} UTC) but returned no "
                 "results. That is unknown, not clean.")
     return ("Threat-intelligence lookups were not run for this investigation. They are optional and run only after you "
-            "approve the plan in the Enrichment tab (domains, IPs and hashes; full URLs only if you tick that option). "
+            "approve the plan in the Lookups tab (domains, IPs and hashes; full URLs only if you tick that option). "
             "Their absence is unknown, not clean.")
 
 

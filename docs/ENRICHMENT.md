@@ -11,7 +11,7 @@ Optional. Off by default. The core investigation never depends on them.
 | Attachment hashes (SHA-256) | yes. The files themselves are never uploaded, and are not even stored |
 | Message text, recipients, your own domains, private IPs, well-known brand domains, free webmail domains (gmail.com, hotmail.com...), home-page links of well-known brands (`https://facebook.com/`) | never (a lookup would describe the provider, not this message; deeper brand links such as a specific post or form are still checked) |
 
-Before anything is sent the Enrichment tab lists every item per provider, shows what was skipped and why, and
+Before anything is sent the Lookups tab lists every item per provider, shows what was skipped and why, and
 requires an explicit confirmation. Lookups are per investigation; nothing runs in the background on its own.
 
 ## Behaviour you can rely on
@@ -43,7 +43,7 @@ requires an explicit confirmation. Lookups are per investigation; nothing runs i
 
 ## Freshness
 Each result shows when the provider was actually asked (`checked`), whether it came from the local cache or a live
-request, and its age. The Assessment tab and the PDF summarise it, e.g. `1 live, 3 from cache (oldest checked 7h 14m
+request, and its age. The report summary (Score details) and the PDF summarise it, e.g. `1 live, 3 from cache (oldest checked 7h 14m
 earlier)`; the PDF measures age at the time the report was generated. Cache lifetimes are set per indicator type in
 Settings; clear the cache to force live lookups.
 

@@ -5,15 +5,15 @@ Optional. Everything here is **offline**: no request is ever made to any service
 ## Automatic: every extracted IP
 Every IP address an investigation extracts (header IPs, link hosts, each Received relay hop, and IPs found inside
 attachment contents when inspection is on) is classified and located automatically. Nothing needs to be typed:
-* **Indicators tab** and **IP Locator tab** (for the open investigation): one table with the address (defanged), scope,
+* **Links & files tab** and the **IP Locator page** (for the open investigation): one table with the address (defanged), scope,
   where it was found, country / AS, approximate city and region, and a note (not public, no record, from analysis time).
 * **PDF report**: the same table. Redacted PDFs leave out private addresses.
 * Lookups happen when you view or export, using the local databases currently in Settings, so investigations analysed
   before you added the databases are covered too. Without databases, the table still classifies every address.
 * Only public unicast addresses are looked up, and never in a way that sends data anywhere. Coordinates are never shown
-  here. Reputation lookups (AbuseIPDB, OTX) are separate and still need your confirmation on the Enrichment tab.
+  here. Reputation lookups (AbuseIPDB, OTX) are separate and still need your confirmation on the Lookups tab.
 
-## The IP Locator tab
+## The IP Locator page
 Paste an IPv4 or IPv6 address (spaces, defanged forms such as `8[.]8[.]8[.]8`, `[2001:db8::1]` and IPv4-mapped
 `::ffff:8.8.8.8` are accepted). It shows the address scope: public, private or documentation range, loopback, link-local,
 multicast, carrier-grade NAT (shared) or reserved. **Only public unicast addresses are ever looked up**; for anything else

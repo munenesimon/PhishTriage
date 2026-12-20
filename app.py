@@ -130,7 +130,7 @@ def lookup_status(report: dict) -> str:
     """One line so a score is never compared without knowing whether external lookups contributed."""
     results = report.get("provider_results") or []
     if not results:
-        return ("External lookups: not run for this investigation (start them from the Enrichment tab). "
+        return ("External lookups: not run for this investigation (start them from the Lookups tab). "
                 "The score uses local evidence only.")
     usable = [o for o in results if o.get("verdict") in ("malicious", "suspicious", "clean")]
     providers = sorted({o["provider"] for o in results})
