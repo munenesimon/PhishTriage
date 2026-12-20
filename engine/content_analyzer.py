@@ -85,6 +85,7 @@ NOT_A_REQUEST = re.compile(
     r"|\b(successfully|has been|have been|was|were|you've|you have)\s+(\w+\s+){0,2}?"
     r"(reset|changed|updated|verified|confirmed|re-?activated|renewed|registered)\b"
     r"|\b(at any time|whenever you (like|want|wish)|if you (ever )?wish)\b"
+    r"|\byou (recently |just )?(requested|asked) (to|for|a|that)\b"
     r"|\bno (further )?action (is )?(required|needed)\b")
 REQUEST_CUE = re.compile(r"(?i)\b(please|kindly|click|tap|follow the link|must|required to|need to|immediately|now)\b")
 

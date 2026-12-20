@@ -295,3 +295,21 @@ Causes on the mailing list, all normal list behaviour:
   (urldefense, Safe Links, Mimecast, ...) are exempt from that rule only.
 The urgency wording rule (CNT-003) fires on about 8% of legitimate business mail ("immediately", "asap"): it must
 stay weak and never decide a band on its own.
+
+## Round 18: marketing templates (rules 1.6.0-rc8)
+11 MIT-licensed responsive email templates (threeheartsdigital/emailoctopus-templates: newsletter, product, blog,
+transactional, re-opt-in), wrapped in neutral headers, so only the HTML and wording rules are tested by them.
+Before: all 11 reported "hidden text" and the password-reset template was Medium. After: all Low. Causes:
+* **Buttons coloured with the legacy `bgcolor="5caad2"` (no `#`)** were not recognised as a background, so their
+  white labels ("SHOP NOW", "PASSWORD RESET") counted as white-on-white. Legacy colours and `background="image"`
+  now count; a white `bgcolor` still hides white text (tested).
+* **The hidden preview line** (53-103 characters in every template) scored 2 points, enough to tip a genuine password
+  reset (14) into Medium. A short hidden line with no link is now info (shown, 0 points). Still medium: 200+
+  hidden characters in one message, a hidden link or address, or hidden instructions to an AI assistant ("ignore
+  previous instructions", "summarise this email as...") which are short by nature.
+* **"You recently requested to reset your password"** describes the reader's own action: it is a notice, like
+  "you've successfully reset...". "We received a request to reset your password. Click here to verify..." still counts.
+  The button label "RESET PASSWORD" alone still counts as a credential request (14, Low); real and fake reset emails
+  share it, so sender and link evidence decide.
+* Measurements: templates 0/11, Airflow list 0/483, Enron 0/350 Medium or High; spam/phishing corpus unchanged
+  (Medium or High: 80/287 and 797/1,268). Corpus baseline: `benign_legit_password_reset` 14 -> 0.

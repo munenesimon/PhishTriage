@@ -197,3 +197,13 @@ def test_pdf_explains_missing_lookups_and_an_attachment_free_clamav_run(settings
     text = " ".join(" ".join(p.extract_text().split()) for p in PdfReader(str(build_pdf(report, tmp_path / "r.pdf"))).pages)
     assert "ClamAV: nothing to scan (the message has no attachments)" in text
     assert "lookups were not run for this investigation" in text and "No external lookups were performed" not in text
+
+
+@pytest.mark.parametrize("text,is_request", [
+    ("You recently requested to reset your password for your account. Use the link below.", False),   # round 18
+    ("We received a request to reset your password. Click here to verify your account now.", True),
+    ("You requested a password change? Please verify your password immediately.", True),
+])
+def test_a_reset_the_reader_asked_for_is_a_notice(text, is_request):
+    _, out, _ = analyse(make([("From", "a@x.example")] + BASE, body=text))
+    assert ("CNT-001" in ids(out)) == is_request

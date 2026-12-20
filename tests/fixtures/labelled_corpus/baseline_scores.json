@@ -3,7 +3,7 @@
   "benign_newsletter_esp": 3,
   "benign_calendar_invite": 0,
   "benign_urgent_but_legit": 6,
-  "benign_legit_password_reset": 14,
+  "benign_legit_password_reset": 0,
   "benign_forwarded_report": 0,
   "benign_reply_to_same_org": 0,
   "benign_github_notification": 0,

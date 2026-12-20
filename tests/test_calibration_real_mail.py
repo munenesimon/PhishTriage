@@ -68,14 +68,14 @@ def _newsletter(n: int) -> dict:
             "html": f"<html><body>{pre}<p>Hello</p></body></html>".encode()}
 
 
-def test_preview_lines_in_several_attached_newsletters_stay_low():
+def test_preview_lines_in_several_attached_newsletters_are_not_scored():
     msg = mf.build_msg(headers="From: a@corp.example\r\nTo: b@corp.example\r\nSubject: fwd\r\n", body="see attached",
                        attachments=[{"name": f"n{i}", "method": 5, "embedded": _newsletter(i)} for i in range(6)])
     from engine.msg_reader import convert_msg
     _, out, _ = analyse(convert_msg(msg).raw)
     hidden = by(out, "CNT-010")
-    assert hidden and hidden[0].severity.value == "low"
-    assert len(hidden[0].evidence["items"]) == 6                    # all six are still reported, just not escalated
+    assert hidden and hidden[0].severity.value == "info"             # round 18: preview lines are shown, not scored
+    assert len(hidden[0].evidence["items"]) == 6                    # all six are still reported
 
 
 def test_a_lot_of_hidden_text_in_one_message_is_still_medium():

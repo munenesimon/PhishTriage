@@ -57,6 +57,8 @@ def _rgb(token: str) -> tuple[int, int, int] | None:
 def own_background(style: dict[str, str]) -> bool | None:
     """The element's own background: True = coloured (any real colour, an image or a gradient, so white text shows),
     False = white or near-white (white text is invisible), None = it sets none and the parent's applies."""
+    if "url(" in style.get("background-image", ""):
+        return True                                            # a picture behind the text: treat as visible
     for key in ("background-color", "background"):
         value = style.get(key, "")
         if not value or value in ("none", "inherit", "initial", "transparent"):
@@ -73,6 +75,11 @@ def own_background(style: dict[str, str]) -> bool | None:
 
 def background_is_set_and_not_light(style: dict[str, str]) -> bool:
     return own_background(style) is True
+
+
+AI_INSTRUCTION = re.compile(r"(?i)\b(ignore|disregard|forget) (all |any )?(previous|prior|above|earlier) "
+                            r"(instructions|prompts?|rules)\b|\b(as an|you are an?) (ai|assistant|language model)\b|"
+                            r"\b(system prompt|summari[sz]e this (email|message) as)\b")
 
 
 def snippet(text: str, n: int = SNIPPET) -> str:
@@ -156,7 +163,11 @@ class _HiddenFinder(HTMLParser):
             style.update(self.class_rules.get("#" + attrs["id"].lower(), {}))
         style.update(_style_map(attrs.get("style", "")))
         if attrs.get("bgcolor"):
-            style.setdefault("background-color", attrs["bgcolor"].lower())
+            bg = attrs["bgcolor"].strip().lower()
+            # Email clients accept the legacy form without '#' (bgcolor="5caad2").
+            style.setdefault("background-color", "#" + bg if re.fullmatch(r"[0-9a-f]{3}|[0-9a-f]{6}", bg) else bg)
+        if attrs.get("background") and tag in ("td", "th", "table", "body", "div"):
+            style.setdefault("background-image", f"url({attrs['background'][:200]})")
         if tag == "font" and attrs.get("color"):
             style.setdefault("color", attrs["color"].lower())
         parent_coloured = bool(self.stack) and self.stack[-1][2]          # the nearest background wins
@@ -275,12 +286,22 @@ def analyze_hidden(ctx: Any) -> tuple[list[Any], dict[str, Any]]:
         real = [h for h in hidden if h["technique"] != "HTML comment"]
         total = sum(h["chars"] for h in real)
         linky = any(URLISH.search(h["text"]) for h in real)
-        # A short hidden preview line in each of several attached newsletters is still a short preview line.
-        sev = Severity.MEDIUM if (max(per_message.values(), default=0) >= 200 or linky) else Severity.LOW
-        findings.append(Finding("CNT-010", Category.CONTENT, sev, "Hidden text in the email body",
+        instructions = any(AI_INSTRUCTION.search(h["text"]) for h in real)
+        # A short hidden preview line (newsletters show it as the inbox snippet; every template measured has one) is
+        # reported but not scored. Long hidden text (filter-evasion padding), hidden links, or hidden instructions
+        # aimed at AI assistants (short by nature) are scored. A preview line in each attached newsletter is still
+        # a preview line, so the threshold is per message.
+        long_ = max(per_message.values(), default=0) >= 200
+        sev = Severity.MEDIUM if (long_ or linky or instructions) else Severity.INFO
+        why = ("Hidden text is used to mislead filters or to hide instructions, for example to an AI assistant that "
+               "summarises the email. It is an indicator, not proof of malicious intent."
+               if sev == Severity.MEDIUM else
+               "This is short and contains no link, which is typical of the hidden preview line newsletters use as the "
+               "inbox snippet, so it is shown for review but not scored.")
+        findings.append(Finding("CNT-010", Category.CONTENT, sev, "Hidden text in the email body"
+                                + ("" if sev == Severity.MEDIUM else " (short, like a preview line)"),
                                 f"{total} characters of text are present but would not be visible to the reader ("
-                                + ", ".join(sorted({h['technique'] for h in hidden})) + "). Hidden text is used to mislead "
-                                "filters or hide instructions; newsletters also hide a short preview line, so check the text. It is an indicator, not proof of malicious intent.",
+                                + ", ".join(sorted({h['technique'] for h in hidden})) + "). " + why,
                                 "body:html", EvidenceStatus.VERIFIED,
                                 {"items": [{k: h[k] for k in ("where", "technique", "chars")} for h in hidden[:10]]},
                                 signal_group="content-hidden"))

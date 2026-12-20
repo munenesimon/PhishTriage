@@ -6,7 +6,7 @@ attachments. Everything is local; nothing is rendered, fetched or run.
 ## In the email (Observations tab)
 | Rule | What | Severity |
 |---|---|---|
-| CNT-010 | HTML text that is present but invisible: display:none, visibility:hidden, font-size 0-1px, opacity:0, white text (only against a white or near-white background), zero height or width, far off-screen, mso-hide, the hidden attribute, simple class/id CSS rules; also HTML comments | low for a short line (newsletters hide a preview line); medium when 200+ characters or it contains a link or address |
+| CNT-010 | HTML text that is present but invisible: display:none, visibility:hidden, font-size 0-1px, opacity:0, white text (only against a white or near-white background), zero height or width, far off-screen, mso-hide, the hidden attribute, simple class/id CSS rules; also HTML comments | info (shown, not scored) for a short line with no link, which is what a newsletter preview line is; medium when 200+ characters in one message, it contains a link or address, or it reads like instructions to an AI assistant |
 | CNT-011 | Invisible Unicode characters (zero-width space, joiners, soft hyphen and other format characters) | medium when 3+ of them split words, otherwise low |
 | CNT-012 | Base64 text that decodes to something meaningful | medium if it holds links, addresses or script patterns; high if it is an executable. Harmless decoded text is shown but not scored |
 
@@ -24,8 +24,9 @@ Hidden and decoded text is removed from redacted exports.
 
 ## Limits
 * CSS from external stylesheets and complex selectors is not evaluated; only inline styles and simple class/id rules.
-* White text is judged against the nearest background set on the element or an ancestor (inline style, `bgcolor` or a
-  simple class rule). Any real colour, image or gradient counts as visible (white text on a red button is not hidden);
+* White text is judged against the nearest background set on the element or an ancestor (inline style, `bgcolor`,
+  including the legacy form without `#` such as `bgcolor="5caad2"`, a `background="image"` attribute, or a simple
+  class rule). Any real colour, image or gradient counts as visible (white text on a red button is not hidden);
   white or near-white (brightness 85%+), or no background at all, counts as hidden. A background set only by an
   external stylesheet or a complex selector is not seen, which can still produce a false "hidden" lead.
 * Excel: cell fills, conditional formatting and shapes are not evaluated. Word: text boxes and hidden table properties are not.
