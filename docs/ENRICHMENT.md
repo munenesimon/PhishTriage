@@ -66,8 +66,9 @@ Settings > Local scanners. Both are off by default and run on this computer only
   attachment is passed on standard input; nothing is written to disk. A detection is AV-001 (high). Keep signatures
   current with `freshclam`; *Check ClamAV* shows the engine and signature version.
 * **YARA:** compiles every `.yar`/`.yara` file in the folder you choose (rules are not shipped). Attachments and the
-  message source are scanned, 10 s each. A match is YAR-001, with severity from the rule's `meta: severity`
-  (low/medium/high, default medium).
+  message source are scanned, 10 s each. A match is YAR-001. Severity comes from the rule's `meta: severity`
+  (low/medium/high; critical counts as high) or, failing that, a 0-100 `score` as YARA Forge uses (80+ high, 60-79
+  medium, below 60 low); otherwise medium. Tested with the YARA Forge core set (about 5,000 rules, compiles in ~1 s).
 * **A scanner that is missing, broken or times out is SCN-001, "unknown, not clean", and is never scored.** "No
   match" is not proof of safety either; the report says so.
 * Scanning happens before attachment inspection and the bytes are released afterwards. Archive members are not yet

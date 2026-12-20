@@ -340,3 +340,12 @@ def test_clamav_is_found_in_the_usual_install_folder_when_not_on_path(tmp_path, 
 def test_an_empty_yara_folder_setting_says_what_to_do():
     with pytest.raises(ScannerError, match="No YARA rules folder is set"):
         load_yara_rules("")
+
+
+@pytest.mark.parametrize("meta,expected", [({"severity": "critical"}, "high"), ({"severity": "HIGH"}, "high"),
+                                           ({"severity": "low", "score": 90}, "low"), ({"score": 80}, "high"),
+                                           ({"score": 75}, "medium"), ({"score": "40"}, "low"), ({"score": "x"}, "medium"),
+                                           ({}, "medium"), ({"severity": "weird"}, "medium")])
+def test_yara_severity_from_labels_and_yara_forge_scores(meta, expected):
+    from engine.scanners import yara_severity
+    assert yara_severity(meta) == expected

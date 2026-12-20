@@ -6,7 +6,7 @@ signature matched (which is not the same as safe), 1 means a match, anything els
 database, a timeout or a crash are reported as 'unavailable', never as clean.
 
 YARA uses the analyst's own rules (a folder of .yar/.yara files) through yara-python, with a per-scan timeout. A
-rule can set `severity = "low" | "medium" | "high"` and `description` in its meta section.
+rule can set `severity = "low" | "medium" | "high" | "critical"` (or a 0-100 `score`, as YARA Forge does) and `description` in its meta section.
 
 Results become findings (AV-001, YAR-001, SCN-001) and a 'scanners' section of the report. Findings carry only rule
 or signature names; matched bytes are never stored.
@@ -116,6 +116,21 @@ def _rules_signature(files: list[Path]) -> str:
     return h.hexdigest()
 
 
+def yara_severity(meta: dict) -> str:
+    """A rule's own label wins (critical counts as high); otherwise a 0-100 `score` as used by YARA Forge and
+    THOR (80+ alert -> high, 60-79 suspicious -> medium, below 60 -> low); otherwise medium."""
+    label = str(meta.get("severity", "")).strip().lower()
+    if label in ("critical", "high"):
+        return "high"
+    if label in SEVERITIES:
+        return label
+    try:
+        score = float(meta.get("score"))
+    except (TypeError, ValueError):
+        return "medium"
+    return "high" if score >= 80 else "medium" if score >= 60 else "low"
+
+
 def load_yara_rules(folder: str) -> tuple[Any, int]:
     """Compile every .yar/.yara file in the folder (one namespace per file). Returns (rules, file count)."""
     try:
@@ -152,9 +167,8 @@ def yara_scan(rules: Any, data: bytes) -> dict[str, Any]:
     out = []
     for m in matches[:20]:
         meta = m.meta if isinstance(m.meta, dict) else {}
-        sev = str(meta.get("severity", "medium")).lower()
         out.append({"rule": _clip(m.rule, 80), "tags": [_clip(t, 40) for t in m.tags[:10]],
-                    "severity": sev if sev in SEVERITIES else "medium",
+                    "severity": yara_severity(meta),
                     "description": _clip(meta.get("description", ""), 200)})
     return {"status": "matched" if out else "no_match", "matches": out, "note": ""}
 
