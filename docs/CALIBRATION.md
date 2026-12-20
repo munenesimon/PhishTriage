@@ -341,3 +341,32 @@ text-only scams (gift-card requests, extortion without links). So such messages 
 and the report directs the reader to the sender, the links and external intelligence. Note that by design
 intelligence can confirm a rating (a malicious verdict adds risk) but not lower it: a clean or unknown reputation
 never reduces the score, because new phishing domains are usually clean.
+
+## Round 20: SpamAssassin public corpus, labelled (rules 1.6.0-rc10)
+rspamd/rspamd-test-corpus (MIT; derived from the SpamAssassin public corpus, public domain): 700 legitimate and 300
+spam messages with full original headers, from about 2002. The first set labelled on both sides by someone else.
+
+| Set | Before | After |
+|---|---|---|
+| SpamAssassin legitimate, Medium or High | 101/700 (14.4%) | 4/700 (0.6%) |
+| SpamAssassin spam, Medium or High | 81/299 | 78/299 |
+
+False alarms, by cause:
+* **Yahoo Groups and other pre-standard lists** (Reply-To the list, no List-Id/List-Post): the legacy
+  `Mailing-List: list name@example` header, and `Precedence: bulk` with a Sender equal to the Reply-To, now identify
+  a list. A Reply-To anywhere on the list's own domain is accepted (still never free webmail), and a Sender on the
+  list's domain no longer counts as SND-007.
+* **Display names with initials** ("Craig R.Hughes"): `.hughes` is a real brand TLD, so "R.Hughes" looked like a
+  domain. Labels of one letter are now treated as initials, and only real public suffixes count.
+* **Generic words as brand claims** ("Copyright 2002 Media" from "Media Unspun"): common words (media, news, group,
+  online...) are not organisation names for SND-013.
+* **"you won't"** matched the prize rule ("you won").
+* **Several shortened links** counted separately (six tinyurl links, six full rows); they are now one signal group.
+* Residual (4): two people posting to lists with Reply-To set to another address of their own (a genuine Reply-To
+  mismatch, kept), one 2002 newsletter sent through an ESP with a form and shortened links, one news article.
+
+**Detection cost, and why it is accepted.** On the unseen public corpus folder Medium or High went 792 -> 768 and
+High 65 -> 29. Almost all of it is one fake cloud-storage campaign whose display name "Cloud.Notice.(3)!" had been
+read as a domain ("Cloud.Notice"), so SND-003 fired by accident through the same bug as "R.Hughes". A rule that
+works by accident can fail by accident; these messages must be caught by their lure wording ("We've blocked your
+account... your photos and videos will be deleted"), which the content rules do not yet cover. Next round.

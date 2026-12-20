@@ -111,7 +111,8 @@ def analyze_urls(ctx: AnalysisContext) -> list[Finding]:
         if reg in SHORTENERS:
             out.append(Finding("URL-003", Category.URL, Severity.LOW, "URL shortener hides the destination",
                                "The final destination cannot be seen without following the link, which this tool never does.",
-                               ref, EvidenceStatus.VERIFIED, {"url": u.url, "shortener": reg}, signal_group=grp))
+                               ref, EvidenceStatus.VERIFIED, {"url": u.url, "shortener": reg},
+                               signal_group="url-shorteners"))       # many shortened links are one repeated signal
         if parts.username is not None:
             sev = Severity.HIGH if "." in unquote(parts.username) else Severity.LOW
             out.append(Finding("URL-006", Category.URL, sev, "URL contains embedded credentials or a decoy before '@'",

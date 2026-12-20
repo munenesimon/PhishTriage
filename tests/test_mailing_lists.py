@@ -68,3 +68,65 @@ def test_a_forged_list_whose_posting_address_is_webmail_does_not_excuse_the_repl
                body="Please confirm the payment.")
     _, out, _ = analyse(raw)
     assert "SND-012" in ids(out) and "LST-001" not in ids(out)
+
+
+# ------------------------------------------------ round 20: SpamAssassin public corpus (via rspamd-test-corpus), 2002 lists
+def test_yahoo_groups_style_mailing_list_header():
+    raw = make([("From", "Steve <steve@cursor.example>"), ("Reply-To", "forteana@yahoogroups.com"), ("To", "x@y.example"),
+                ("Subject", "s"), ("Mailing-List", "list forteana@yahoogroups.com; contact forteana-owner@yahoogroups.com"),
+                ("List-Unsubscribe", "<mailto:forteana-unsubscribe@yahoogroups.com>"), ("Precedence", "bulk")], body="hi")
+    _, out, _ = analyse(raw)
+    assert "LST-001" in ids(out) and "SND-001" not in ids(out)
+
+
+def test_list_reply_to_another_address_on_the_list_domain():
+    raw = make([("From", "Bernard <b@dcu.example>"), ("Reply-To", "iiu@taint.example"), ("Sender", "iiu-admin@taint.example"),
+                ("Return-Path", "<iiu-admin@taint.example>"), ("List-Id", "<iiu.iiu.taint.example>"),
+                ("List-Post", "<mailto:iiu@iiu.taint.example>"), ("To", "x@y.example"), ("Subject", "s")], body="hi")
+    _, out, _ = analyse(raw)
+    assert not {"SND-001", "SND-002", "SND-007"} & ids(out)
+
+
+def test_pre_standard_list_marked_by_precedence_and_matching_sender():
+    lst = "DNS-swap@lists.ironclad.example"
+    raw = make([("From", "Bob <bob@dbsinfo.example>"), ("Reply-To", lst), ("Sender", lst), ("Return-Path", f"<{lst}>"),
+                ("Precedence", "Bulk"), ("To", "x@y.example"), ("Subject", "s")], body="hi")
+    _, out, _ = analyse(raw)
+    assert "LST-001" in ids(out) and not {"SND-001", "SND-002", "SND-007"} & ids(out)
+
+
+def test_precedence_bulk_alone_does_not_make_a_list():
+    raw = make([("From", "IT <it@corp.example>"), ("Reply-To", "x@other.example"), ("Sender", "y@other.example"),
+                ("Precedence", "bulk"), ("To", "a@b.example"), ("Subject", "s")], body="hi")
+    _, out, _ = analyse(raw)
+    assert "SND-001" in ids(out) and "LST-001" not in ids(out)
+
+
+@pytest.mark.parametrize("display,flagged", [("Craig R.Hughes", False), ("J.Smith", False),
+                                             ("paypal.com Support", True), ("Cloud.Notice.(3)!", False)])
+def test_display_names_with_dots(display, flagged):
+    _, out, _ = analyse(make([("From", f'"{display}" <a@sender.example>'), ("To", "b@b.example"), ("Subject", "x")], body="hi"))
+    assert ("SND-003" in ids(out)) == flagged
+
+
+def test_a_generic_word_is_not_a_brand_claim():
+    raw = make([("From", "Media Unspun <news@imakenews.example>"), ("To", "b@b.example"), ("Subject", "x")],
+               body="Today's issue. Copyright 2002 Media Unspun.")
+    _, out, _ = analyse(raw)
+    assert "SND-013" not in ids(out)
+
+
+@pytest.mark.parametrize("text,hit", [("you won't get diversity", False), ("You won a free cruise!", True),
+                                      ("you have won the lottery", True)])
+def test_prize_wording_ignores_wont(text, hit):
+    _, out, _ = analyse(make([("From", "a@a.example"), ("To", "b@b.example"), ("Subject", "Hello")], body=text))
+    assert ("CNT-007" in ids(out)) == hit
+
+
+def test_several_shortened_links_are_one_repeated_signal():
+    from engine.correlation import assess
+    links = " ".join(f"https://tinyurl.com/x{i}" for i in range(6))
+    parsed, out, rules = analyse(make([("From", "a@a.example"), ("To", "b@b.example"), ("Subject", "x")], body=links))
+    assessment, _ = assess(parsed, out.findings, rules, out.authentication)
+    pts = sorted((c["counted_points"] for c in assessment["contributions"] if c["rule_id"] == "URL-003"), reverse=True)
+    assert len(pts) == 6 and pts[0] == 6 and all(p == 1.5 for p in pts[1:])

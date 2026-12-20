@@ -1,5 +1,5 @@
 {
-  "version": "1.6.0-rc9",
+  "version": "1.6.0-rc10",
   "status": "calibrated against tests/fixtures/labelled_corpus (see docs/CALIBRATION.md); re-run tools/corpus_eval after any change",
   "detection": {
     "domain": {

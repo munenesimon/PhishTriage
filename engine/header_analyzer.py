@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 
 from engine.context import AnalysisContext
-from engine.domains import registrable_domain, split_domain
+from engine.domains import has_public_suffix, registrable_domain, split_domain
 from engine.email_parser import Address, MessageRecord
 from engine.findings import Category, EvidenceStatus, Finding, Severity
 
@@ -89,6 +89,7 @@ def analyze_headers(ctx: AnalysisContext) -> list[Finding]:
     return out
 
 
+_MAILTO_OR_ADDR = re.compile(r"<?\s*([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\s*>?")
 _MAILTO = re.compile(r"(?i)<?\s*mailto:([^>?\s,]+)")
 
 
@@ -100,10 +101,21 @@ def mailing_list(rec: MessageRecord) -> dict[str, str] | None:
         h.setdefault(n.lower(), " ".join(str(v).split()))
     post_m = _MAILTO.search(h.get("list-post", ""))
     post = post_m.group(1).lower() if post_m else ""
+    if not post and h.get("precedence", "").lower() in ("bulk", "list") and not h.get("list-id"):
+        # Lists from before RFC 2369 headers: 'Precedence: bulk' and a Sender that is also the Reply-To address.
+        snd, rto = _MAILTO_OR_ADDR.search(h.get("sender", "")), _MAILTO_OR_ADDR.search(h.get("reply-to", ""))
+        if snd and rto and snd.group(1).lower() == rto.group(1).lower():
+            post = snd.group(1).lower()
+    if not post:      # older lists (Yahoo Groups/eGroups, ezmlm): "Mailing-List: list name@example.com; contact ..."
+        legacy = re.search(r"(?i)\blist\s+([^\s;<>]+@[^\s;<>]+)", h.get("mailing-list", "") or h.get("x-mailing-list", ""))
+        post = legacy.group(1).lower().rstrip(".") if legacy else ""
     list_id = h.get("list-id", "")
     id_host = (re.search(r"<([^>]+)>", list_id) or re.search(r"(\S+)$", list_id))
+    unsub = _MAILTO.search(h.get("list-unsubscribe", ""))
     domain = registrable_domain(post.rsplit("@", 1)[-1]) if post else \
-        (registrable_domain(id_host.group(1)) if id_host else "")
+        (registrable_domain(id_host.group(1)) if id_host else
+         registrable_domain(unsub.group(1).rsplit("@", 1)[-1]) if unsub and (list_id or h.get("precedence") in ("list", "bulk"))
+         else "")
     if not domain:
         return None
     return {"post": post, "domain": domain, "id": list_id[:120]}
@@ -138,8 +150,7 @@ def _analyze_message(ctx: AnalysisContext, rec: MessageRecord) -> list[Finding]:
     # A mailing list sets Reply-To to its posting address and the envelope sender to its bounce address. That is only
     # accepted when the message's own list headers agree (Reply-To IS the List-Post address, or on the List-Id
     # domain), and never for a reply to free webmail. List headers can be forged, so the fact stays visible (LST-001).
-    list_reply = bool(lst and reply_addrs and not (reply & webmail) and
-                      (reply_addrs <= {lst["post"]} if lst["post"] else reply <= {lst["domain"]}))
+    list_reply = bool(lst and reply_addrs and not (reply & webmail) and reply <= {lst["domain"]})
     list_bounce = bool(lst and rec.return_path and
                        {registrable_domain(a.domain) for a in rec.return_path if a.domain} <= {lst["domain"]})
     if lst and (list_reply or list_bounce) and from_reg and from_reg != lst["domain"]:
@@ -184,7 +195,8 @@ def _analyze_message(ctx: AnalysisContext, rec: MessageRecord) -> list[Finding]:
                            signal_group=f"sender-rp{at}"))
 
     snd = _reg(rec.sender)
-    if snd and from_reg and from_reg not in snd:
+    list_sender = bool(lst and snd and snd <= {lst["domain"]})     # lists set Sender to their own address (RFC 5322)
+    if snd and from_reg and from_reg not in snd and not list_sender:
         out.append(Finding("SND-007", Category.SENDER, Severity.LOW, "Sender header domain differs from From domain",
                            "The Sender header names a different domain than the From address.",
                            f"header:Sender{at}", EvidenceStatus.VERIFIED,
@@ -195,7 +207,10 @@ def _analyze_message(ctx: AnalysisContext, rec: MessageRecord) -> list[Finding]:
     list_rewrite = bool(lst and from_reg == lst["domain"] and re.search(r"\s+via\s+\S+\s*$", name))
     if name and not list_rewrite:
         embedded = {registrable_domain(m) for m in _EMAIL_IN_TEXT.findall(name)}
-        embedded |= {registrable_domain(m) for m in _DOMAIN_IN_TEXT.findall(name)}
+        # 'Craig R.Hughes' is a name, not a domain: only text ending in a real public suffix counts.
+        # A one-letter label is an initial ('Craig R.Hughes'), even where the ending is a real brand TLD (.hughes).
+        embedded |= {registrable_domain(m) for m in _DOMAIN_IN_TEXT.findall(name)
+                     if has_public_suffix(m) and len(split_domain(m)[1]) > 1}
         embedded.discard("")
         if embedded and from_reg and from_reg not in embedded:
             out.append(Finding("SND-003", Category.SENDER, Severity.MEDIUM,
@@ -235,7 +250,11 @@ _CLAIM = [re.compile(r"(?:[Cc]opyright|COPYRIGHT|\u00a9|\([cC]\))\s*(?:\u00a9\s*
           re.compile(r"\b[Tt]eam\s+([A-Z][A-Za-z0-9]{2,})\b"),
           re.compile(r"\b[Tt]he\s+([A-Z][A-Za-z0-9]{2,})\s+[Tt]eam\b")]
 CLAIM_STOP = {"all", "rights", "the", "our", "your", "this", "copyright", "support", "customer", "service", "inc", "ltd",
-              "llc", "company", "team", "members", "member", "leader", "lead", "building", "player", "work"}
+              "llc", "company", "team", "members", "member", "leader", "lead", "building", "player", "work",
+              # generic words that are not organisation names ('Copyright 2002 Media' from 'Media Unspun')
+              "media", "news", "digital", "global", "online", "group", "network", "services", "solutions", "systems",
+              "technologies", "international", "marketing", "newsletter", "editor", "editors", "staff", "admin",
+              "web", "mail", "info", "community", "press", "publishing", "communications", "management"}
 
 
 def _brand_from_text_claims(ctx: AnalysisContext, rec: MessageRecord, name: str, from_reg: str, at: str) -> list[Finding]:

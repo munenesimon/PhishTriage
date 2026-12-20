@@ -69,7 +69,7 @@ RULES: list[tuple[str, str, Severity, str, list[str]]] = [
       r"\byou have (a |\d+ )?(new |unread |pending )(secure )?(message|document|voicemail|fax)s?\b"]),
     ("CNT-007", "Prize, refund or advance-fee language", Severity.LOW,
      "The text promises a prize, inheritance or refund, a common advance-fee or lure pattern.",
-     [r"\b(you (have )?won|lottery|inheritance|beneficiary|unclaimed (funds|prize))\b",
+     [r"\b(you (have )?won(?!['\u2019]t)|lottery|inheritance|beneficiary|unclaimed (funds|prize))\b",
       r"\bclaim your (prize|reward|refund)\b",
       r"\b(airdrop|air-drop)\b",
       r"\bclaim (your |free )?\$?[A-Za-z0-9]{0,12} ?tokens?\b"]),
