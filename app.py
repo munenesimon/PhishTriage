@@ -699,7 +699,7 @@ def page_settings(settings: Settings, repo: Repository) -> None:
                         help="Install ClamAV and run freshclam to get signatures. clamdscan (with the ClamAV service "
                              "running) is much faster than clamscan, which loads its database every time.")
     av_path = st.text_input("ClamAV program (optional)", scfg.clamav_path, key="sc_clamav_path",
-                            placeholder=r"C:\Program Files\ClamAV\clamdscan.exe  (leave empty to search PATH)")
+                            placeholder=r"C:\Program Files\ClamAV\clamscan.exe  (leave empty to search PATH and the usual install folder)")
     yara_on = st.checkbox("Scan attachments and the message with YARA rules", scfg.scanners.get("yara", False), key="sc_yara")
     yara_dir = st.text_input("YARA rules folder", scfg.yara_rules_dir, key="sc_yara_dir",
                              placeholder=r"C:\Users\you\yara-rules  (all .yar and .yara files inside)")
@@ -712,7 +712,9 @@ def page_settings(settings: Settings, repo: Repository) -> None:
     if c2.button("Check ClamAV"):
         clam = ClamAV.locate(clean_path(av_path))
         if clam is None:
-            st.error("ClamAV was not found. Install it, or give the full path to clamdscan or clamscan.")
+            st.error("ClamAV was not found at that path." if clean_path(av_path) else
+                     "ClamAV was not found on PATH or in C:\\Program Files\\ClamAV. Type the full path to "
+                     "clamscan.exe in the box above (the grey text is only a hint).")
         else:
             try:
                 st.success(f"Found: {clam.version()}")

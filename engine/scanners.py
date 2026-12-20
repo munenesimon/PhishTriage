@@ -26,6 +26,7 @@ from engine.findings import Category, EvidenceStatus, Finding, Severity
 
 CLAMAV_TIMEOUT = 120          # clamscan loads its database on every run; clamdscan answers in about a second
 YARA_TIMEOUT = 10
+DEFAULT_CLAMAV_DIRS = (r"C:\Program Files\ClamAV", r"C:\Program Files (x86)\ClamAV")
 MAX_SCAN_BYTES = 30 * 1024 * 1024
 MAX_YARA_FILES = 500
 _FOUND = re.compile(r"^stdin:\s*(.+?)\s+FOUND\s*$", re.M)
@@ -61,6 +62,10 @@ class ClamAV:
             found = shutil.which(name)
             if found:
                 return cls([found])
+        for folder in DEFAULT_CLAMAV_DIRS:                  # the Windows installer does not add itself to PATH
+            p = Path(folder) / "clamscan.exe"                # clamdscan needs the daemon; clamscan works on its own
+            if p.is_file():
+                return cls([str(p)])
         return None
 
     def version(self) -> str:
@@ -118,7 +123,10 @@ def load_yara_rules(folder: str) -> tuple[Any, int]:
     except ImportError:
         raise ScannerError("YARA needs the 'yara-python' package (pip install yara-python).") from None
     root = Path(folder)
-    if not folder or not root.is_dir():
+    if not folder:
+        raise ScannerError("No YARA rules folder is set. Type the full path of a folder of .yar files in the box above "
+                           "(the grey text is only a hint).")
+    if not root.is_dir():
         raise ScannerError("The YARA rules folder does not exist.")
     files = sorted(p for p in root.rglob("*") if p.suffix.lower() in (".yar", ".yara") and p.is_file())[:MAX_YARA_FILES]
     if not files:

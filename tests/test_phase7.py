@@ -324,3 +324,19 @@ def test_scanners_still_see_attachments_when_inspection_is_on(settings, repo, tm
     rep = repo.get_by_reference(analyze_eml(raw, "x.eml", settings, repo, user_config=user, isolate_inspection=False).reference)
     assert [r["ref"] for r in rep["scanners"]["yara"]["results"]] == ["attachment:1", "message"]
     assert any(f["rule_id"] == "YAR-001" and f["evidence_ref"] == "attachment:1" for f in rep["findings"])
+
+
+def test_clamav_is_found_in_the_usual_install_folder_when_not_on_path(tmp_path, monkeypatch):
+    import engine.scanners as sc
+    exe = tmp_path / "clamscan.exe"
+    exe.write_bytes(b"")
+    monkeypatch.setattr(sc.shutil, "which", lambda name: None)
+    monkeypatch.setattr(sc, "DEFAULT_CLAMAV_DIRS", (str(tmp_path / "missing"), str(tmp_path)))
+    assert ClamAV.locate().command == [str(exe)]
+    assert ClamAV.locate(str(tmp_path / "nope.exe")) is None           # a typed path that does not exist is not replaced
+
+
+@needs_yara
+def test_an_empty_yara_folder_setting_says_what_to_do():
+    with pytest.raises(ScannerError, match="No YARA rules folder is set"):
+        load_yara_rules("")
