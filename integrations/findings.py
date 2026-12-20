@@ -56,6 +56,38 @@ def detection_text(o: dict[str, Any]) -> str:
     return "-" if o.get("detections") is None else str(o["detections"])
 
 
+COUNT_LABEL = {"abuseipdb": "reports", "otx": "pulses"}
+
+
+def provider_cell(o: dict[str, Any]) -> str:
+    """One provider's answer in a few words: 'suspicious, 28/100, 18 reports', 'unknown, 0 pulses', 'error: ...'."""
+    if o.get("verdict") == "error" or o.get("error"):
+        return "error: " + str((o.get("error") or {}).get("message") or "no answer")[:80]
+    parts = [str(o.get("verdict", "unknown"))]
+    if isinstance(o.get("confidence"), (int, float)):
+        parts.append(f"{o['confidence']:g}/100")
+    d = o.get("details") or {}
+    if isinstance(d.get("malicious"), int) and isinstance(d.get("suspicious"), int):
+        parts.append(f"{d['malicious']} malicious, {d['suspicious']} suspicious votes")
+    elif o.get("detections") is not None:
+        parts.append(f"{o['detections']} {COUNT_LABEL.get(o.get('provider'), 'detections')}")
+    return ", ".join(parts)
+
+
+def provider_matrix(observations: Iterable[dict[str, Any]]) -> tuple[list[str], list[dict[str, Any]]]:
+    """Group results by indicator: (provider names in a fixed order, one row per indicator)."""
+    obs = list(observations)
+    order = [p for p in NAMES if any(o["provider"] == p for o in obs)]
+    order += sorted({o["provider"] for o in obs} - set(order))
+    rows: dict[tuple[str, str], dict[str, Any]] = {}
+    for o in obs:
+        row = rows.setdefault((o["indicator_type"], o["indicator"]), {"type": o["indicator_type"], "indicator": o["indicator"],
+                                                                      "cells": {}, "checked": []})
+        row["cells"][o["provider"]] = provider_cell(o)
+        row["checked"].append((o.get("checked_at") or "", o.get("cache_status") == "cache"))
+    return order, list(rows.values())
+
+
 def observations_to_findings(observations: Iterable[dict[str, Any]]) -> list[Finding]:
     out = []
     for o in observations:

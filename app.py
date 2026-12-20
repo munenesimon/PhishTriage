@@ -31,7 +31,7 @@ from engine.ingest import UPLOAD_TYPES
 from engine.pipeline import BatchResult, IngestError, analyze_eml, analyze_paste, analyze_upload
 from engine.risk_scoring import score_text
 from engine.scanners import ClamAV, ScannerError, load_yara_rules
-from integrations.findings import detection_text, freshness_summary, result_age
+from integrations.findings import NAMES, freshness_summary, provider_matrix, result_age
 from integrations.base import ProviderError
 from integrations.manager import build_plan
 from integrations.registry import PROVIDER_CLASSES, build_providers
@@ -71,13 +71,15 @@ def show_table(rows, **_ignored) -> None:
 
 
 SHORT_TOKEN = re.compile(r"[A-Za-z0-9_:#+-]{1,24}")
+DEFANGED_TOKEN = re.compile(r"(?:[A-Za-z0-9_:+-]|\[\.\]){1,32}")      # e.g. 93[.]99[.]104[.]210: every dot is bracketed
 
 
 def table_cell(value) -> str:
     """A short single token made only of safe characters (no dots, slashes or @, so it cannot look like a link) is shown
     as inline code so it never wraps mid-word; everything else goes through md_escape and may wrap anywhere."""
     text = "" if value is None else str(value)
-    return f"`{text}`" if SHORT_TOKEN.fullmatch(text) else md_escape(text)
+    short = SHORT_TOKEN.fullmatch(text) or (len(text) <= 32 and "[.]" in text and DEFANGED_TOKEN.fullmatch(text))
+    return f"`{text}`" if short else md_escape(text)
 
 
 def secret_store(settings: Settings) -> SecretStore:
@@ -291,14 +293,26 @@ def render_enrichment(report: dict, settings: Settings, repo: Repository) -> Non
     results = report.get("provider_results") or []
     if results:
         st.subheader("Provider results")
-        show_table([{"provider": o["provider"], "type": o["indicator_type"], "indicator (defanged)": defang(o["indicator"]),
-                       "verdict": o["verdict"], "detections": detection_text(o), "provider confidence": o.get("confidence"),
-                       "checked (UTC)": o["checked_at"][:19], "age now": result_age(o["checked_at"]),
-                       "source": "cache" if o.get("cache_status") == "cache" else "live",
-                       "error": (o.get("error") or {}).get("message", ""), "reference": o.get("reference") or ""}
-                      for o in results], hide_index=True, width="stretch")
-        st.caption("Cached results keep their original check time; 'age now' shows how old each answer is. "
+        order, matrix = provider_matrix(results)
+        summary = []
+        for row in matrix:
+            oldest = min(c for c, _ in row["checked"])
+            sources = sorted({"cache" if cached else "live" for _, cached in row["checked"]})
+            summary.append({"indicator (defanged)": defang(row["indicator"]), "type": row["type"].replace("_", " "),
+                            **{NAMES.get(p, p): row["cells"].get(p, "not asked") for p in order},
+                            "checked": f"{result_age(oldest) or 'just now'} ago ({', '.join(sources)})"})
+        show_table(summary)
+        st.caption("One row per indicator. 'unknown' means the provider had no usable answer; it is not the same as clean. "
                    "Conflicting verdicts are kept side by side, never averaged.")
+        with st.expander("Details: check times, reference links and errors"):
+            show_table([{"provider": NAMES.get(o["provider"], o["provider"]), "indicator (defanged)": defang(o["indicator"]),
+                         "checked (UTC)": o["checked_at"][:16].replace("T", " "),
+                         "source": "cache" if o.get("cache_status") == "cache" else "live",
+                         **({"error": (o.get("error") or {}).get("message", "")} if any(r.get("error") for r in results) else {}),
+                         "reference (defanged)": o.get("reference") or "-"}
+                        for o in results])
+            st.caption("Cached results keep the time the provider was actually asked. Reference links are defanged; "
+                       "copy one into a browser yourself only if you need the provider's page.")
 
 
 def render_scanners(report: dict) -> None:

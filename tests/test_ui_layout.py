@@ -83,6 +83,9 @@ def test_no_table_is_wider_than_the_page(app_url, width):
             continue
         loc.first.click()
         page.wait_for_timeout(800)
+        page.evaluate("""() => document.querySelectorAll('[data-testid="stExpander"] details:not([open]) > summary')
+            .forEach(s => { if (s.offsetParent) s.click(); })""")        # tables inside expanders must fit too
+        page.wait_for_timeout(600)
         res = page.evaluate("""() => [...document.querySelectorAll('[data-testid="stTable"]')].filter(e => e.offsetParent)
             .map(e => [e.querySelector('table').offsetWidth, e.clientWidth])""")
         for table_w, box_w in res:

@@ -179,10 +179,12 @@ def test_provider_results_are_shown_defanged_with_their_verdicts(app_env):
     at.session_state["current"] = res.reference
     at.run()
     assert not at.exception
-    results = [d for d in shown(at) if "indicator (defanged)" in d.columns and "verdict" in d.columns]
+    results = [d for d in shown(at) if "indicator (defanged)" in d.columns and "AlienVault OTX" in d.columns]
     assert results, "provider results table was not rendered"
-    row = results[0].iloc[0]
-    assert row["indicator (defanged)"] == "evil[.]example" and row["verdict"] == "suspicious" and row["provider"] == "otx"
+    row = results[0].iloc[0]                                     # one row per indicator, one column per provider
+    assert row["indicator (defanged)"] == "evil[.]example" and row["AlienVault OTX"] == "suspicious, 3 pulses"
+    details = [d for d in shown(at) if "reference (defanged)" in d.columns]
+    assert details and details[0].iloc[0]["provider"] == "AlienVault OTX"
 
 
 # ------------------------------------------------------------- key handling

@@ -401,3 +401,31 @@ def test_confidence_reason_for_a_lab_like_message(settings, repo):
     corr = next(r for r in reasons if "corroborated" in r)
     assert corr.startswith("+2:") and "sender headers (SND-001)" in corr and "authentication" not in corr
     assert "attachments (ATT-002" in corr and "message text (CNT-009)" in corr
+
+
+def test_provider_results_are_grouped_one_row_per_indicator():
+    from integrations.findings import provider_cell, provider_matrix
+    base = {"indicator_type": "ip", "indicator": "93.99.104.210", "checked_at": "2026-12-20T08:25:31+00:00", "cache_status": "cache"}
+    obs = [{**base, "provider": "virustotal", "verdict": "suspicious", "detections": 1,
+            "details": {"malicious": 1, "suspicious": 1, "engines": 92}},
+           {**base, "provider": "abuseipdb", "verdict": "suspicious", "confidence": 28.0, "detections": 18},
+           {**base, "provider": "otx", "verdict": "unknown", "detections": 0},
+           {**base, "indicator_type": "domain", "indicator": "pashter.example", "provider": "virustotal", "verdict": "error",
+            "error": {"message": "rate limited"}}]
+    order, rows = provider_matrix(obs)
+    assert order == ["abuseipdb", "otx", "virustotal"] and len(rows) == 2
+    ip = next(r for r in rows if r["type"] == "ip")["cells"]
+    assert ip == {"abuseipdb": "suspicious, 28/100, 18 reports", "otx": "unknown, 0 pulses",
+                  "virustotal": "suspicious, 1 malicious, 1 suspicious votes"}
+    assert provider_cell(obs[3]) == "error: rate limited"
+
+
+def test_defanged_indicators_stay_on_one_line_but_raw_domains_are_still_escaped():
+    import re
+    from pathlib import Path
+    src = (Path(__file__).resolve().parent.parent / "app.py").read_text()
+    pattern = r"(?:[A-Za-z0-9_:+-]|\[\.\]){1,32}"
+    assert f'DEFANGED_TOKEN = re.compile(r"{pattern}")' in src          # the pattern tested is the one in use
+    dfg = re.compile(pattern)
+    assert dfg.fullmatch("93[.]99[.]104[.]210") and dfg.fullmatch("pashter[.]com")
+    assert not dfg.fullmatch("evil.example") and not dfg.fullmatch("a[.]b/c") and not dfg.fullmatch("x`y[.]z")
