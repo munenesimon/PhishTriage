@@ -128,4 +128,11 @@ def analyze_urls(ctx: AnalysisContext) -> list[Finding]:
         out.append(Finding("URL-014", Category.URL, Severity.INFO, "Remote content references (not fetched)",
                            "The HTML references remote images or resources, which can act as tracking beacons. This tool "
                            "never loads them.", "html", EvidenceStatus.VERIFIED, {"refs": remote_refs[:20], "count": len(remote_refs)}))
+    defanged = [f"url:{u.index}" for u in ctx.parsed.urls if "defanged in source" in u.sources]
+    if defanged:
+        out.append(Finding("URL-016", Category.URL, Severity.INFO, "Links were already defanged in this sample",
+                           f"{len(defanged)} link(s) were written as hxxp:// or with [.] before the message reached PhishTriage, "
+                           "so this copy was edited after delivery (typical of shared samples). They were analysed as the "
+                           "links they stand for; nothing was fetched. Signatures over the body (DKIM) will not verify on "
+                           "an edited copy.", "body", EvidenceStatus.VERIFIED, {"refs": defanged[:20], "count": len(defanged)}))
     return out

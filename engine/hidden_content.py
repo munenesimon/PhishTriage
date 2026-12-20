@@ -25,7 +25,54 @@ INVISIBLE = {"\u200b": "zero-width space", "\u200c": "zero-width non-joiner", "\
              "\u180e": "Mongolian vowel separator", "\u2061": "function application", "\u2062": "invisible times",
              "\u2063": "invisible separator", "\u2064": "invisible plus", "\u034f": "combining grapheme joiner"}
 WHITE = {"#fff", "#ffffff", "white", "rgb(255,255,255)", "#fefefe", "#fdfdfd", "rgba(255,255,255,1)"}
-DARK_BG = re.compile(r"(?i)background(-color)?\s*:\s*(#0|#1|#2|#3|black|rgb\(\s*[0-5]?\d\s*,)")
+NAMED = {"white": (255, 255, 255), "black": (0, 0, 0), "red": (255, 0, 0), "green": (0, 128, 0), "blue": (0, 0, 255),
+         "navy": (0, 0, 128), "gray": (128, 128, 128), "grey": (128, 128, 128), "silver": (192, 192, 192),
+         "whitesmoke": (245, 245, 245), "snow": (255, 250, 250), "ivory": (255, 255, 240), "transparent": None}
+_COLOR = re.compile(r"(?i)#[0-9a-f]{3,8}\b|rgba?\([^)]*\)|\b(" + "|".join(NAMED) + r")\b")
+
+
+def _rgb(token: str) -> tuple[int, int, int] | None:
+    t = token.lower()
+    if t in NAMED:
+        return NAMED[t]
+    if t.startswith("#"):
+        h = t[1:]
+        if len(h) in (3, 4):
+            h = "".join(c * 2 for c in h[:3])
+        try:
+            return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+        except ValueError:
+            return None
+    nums = re.findall(r"[\d.]+", t)
+    if len(nums) >= 3:
+        if len(nums) >= 4 and float(nums[3]) == 0:
+            return None                                              # fully transparent: no background of its own
+        try:
+            return tuple(min(255, int(float(n))) for n in nums[:3])   # type: ignore[return-value]
+        except ValueError:
+            return None
+    return None
+
+
+def own_background(style: dict[str, str]) -> bool | None:
+    """The element's own background: True = coloured (any real colour, an image or a gradient, so white text shows),
+    False = white or near-white (white text is invisible), None = it sets none and the parent's applies."""
+    for key in ("background-color", "background"):
+        value = style.get(key, "")
+        if not value or value in ("none", "inherit", "initial", "transparent"):
+            continue
+        if "url(" in value or "gradient" in value:
+            return True
+        m = _COLOR.search(value)
+        rgb = _rgb(m.group(0)) if m else None
+        if rgb is not None:
+            r, g, b = rgb
+            return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 < 0.85    # relative brightness; white is 1.0
+    return None
+
+
+def background_is_set_and_not_light(style: dict[str, str]) -> bool:
+    return own_background(style) is True
 
 
 def snippet(text: str, n: int = SNIPPET) -> str:
@@ -74,7 +121,7 @@ def hiding_technique(style: dict[str, str], attrs: dict[str, str]) -> str:
         if v is not None and v <= -999:
             return f"{side} far off-screen"
     color = style.get("color", "").replace(" ", "")
-    if color in WHITE and not DARK_BG.search(";".join(f"{k}:{v}" for k, v in style.items())):
+    if color in WHITE and not background_is_set_and_not_light(style):
         return "white text"
     return ""
 
@@ -82,7 +129,7 @@ def hiding_technique(style: dict[str, str], attrs: dict[str, str]) -> str:
 class _HiddenFinder(HTMLParser):
     def __init__(self, class_rules: dict[str, dict[str, str]]) -> None:
         super().__init__(convert_charrefs=True)
-        self.stack: list[tuple[str, str, bool]] = []       # (tag, technique, dark_background)
+        self.stack: list[tuple[str, str, bool]] = []       # (tag, technique, coloured background)
         self.items: list[dict[str, Any]] = []
         self.buf: dict[str, list[str]] = {}
         self.class_rules = class_rules
@@ -106,12 +153,13 @@ class _HiddenFinder(HTMLParser):
             style.setdefault("background-color", attrs["bgcolor"].lower())
         if tag == "font" and attrs.get("color"):
             style.setdefault("color", attrs["color"].lower())
-        parent_dark = any(d for _, _, d in self.stack)
-        dark = bool(DARK_BG.search(";".join(f"{k}:{v}" for k, v in style.items()))) or parent_dark
+        parent_coloured = bool(self.stack) and self.stack[-1][2]          # the nearest background wins
+        own = own_background(style)
+        coloured = parent_coloured if own is None else own
         tech = hiding_technique(style, attrs)
-        if tech == "white text" and parent_dark:
+        if tech == "white text" and parent_coloured and own is None:   # white on a coloured button/banner is visible
             tech = ""
-        self.stack.append((tag, tech, dark))
+        self.stack.append((tag, tech, coloured))
 
     def handle_endtag(self, tag: str) -> None:
         tag = tag.lower()

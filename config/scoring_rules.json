@@ -1,5 +1,5 @@
 {
-  "version": "1.6.0-rc1",
+  "version": "1.6.0-rc2",
   "status": "calibrated against tests/fixtures/labelled_corpus (see docs/CALIBRATION.md); re-run tools/corpus_eval after any change",
   "detection": {
     "domain": {
@@ -10,7 +10,8 @@
       "long_label_edit_distance": 2,
       "brand_owned_domains": ["onmicrosoft.com", "sharepoint.com", "office.net", "googlemail.com",
                               "googleusercontent.com", "paypalobjects.com", "amazonses.com", "licdn.com", "fbcdn.net"],
-      "free_tenant_domains": ["onmicrosoft.com"]
+      "free_tenant_domains": ["onmicrosoft.com", "firebaseapp.com", "web.app", "appspot.com", "herokuapp.com",
+                              "netlify.app", "vercel.app", "pages.dev", "glitch.me", "onrender.com", "azurewebsites.net"]
     },
     "url": {
       "max_percent_encoded_ratio": 0.25,
@@ -174,6 +175,8 @@
     "CNT-009": 14,
     "SND-009": 20,
     "SND-010": 5,
+    "SND-011": 18,
+    "URL-016": 0,
     "AV-001": 35,
     "YAR-001": {
       "low": 5,
@@ -231,6 +234,7 @@
         "SND-001",
         "SND-003",
         "SND-004",
+        "SND-011",
         "LKD-002",
         "LKD-003",
         "LKD-004"

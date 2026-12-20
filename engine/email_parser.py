@@ -183,7 +183,17 @@ class ParsedMessage:
 
 
 # --------------------------------------------------------------------------- helpers
-_URL_RE = re.compile(r"""(?i)\b(?:https?|ftp)://[^\s<>"'`\\^{}|]+""")
+_URL_RE = re.compile(r"""(?i)\b(?:https?|ftp|hxxps?|fxp)(?:\[:\]|:)//[^\s<>"'`\\^{}|]+""")
+# Shared samples are often defanged by whoever forwarded them: hxxps://, [.], (.), [dot], [:]. Such links are read
+# as the link they stand for, for analysis only (nothing is fetched, and every display defangs again).
+_DEFANGED = re.compile(r"(?i)^(?:hxxps?|fxp)(?:\[:\]|:)//|\[\.\]|\(\.\)|\[dot\]")
+
+
+def undo_defanging(url: str) -> str:
+    out = re.sub(r"(?i)^hxxp", "http", url)
+    out = re.sub(r"(?i)^fxp", "ftp", out)
+    out = re.sub(r"(?i)\[:\]//", "://", out, count=1)
+    return re.sub(r"(?i)\[\.\]|\(\.\)|\[dot\]", ".", out)
 _TRAILING = ".,;:!?)]}>'\""
 _IPV4_RE = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
 _IPV6_RE = re.compile(r"(?i)(?:\bipv6:|\[)([0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7})\]?")
@@ -392,6 +402,7 @@ class _Parser:
         self.ips: dict[str, ParsedIp] = {}
         self.attachments: list[ParsedAttachment] = []
         self.warnings: list[str] = []
+        self.defanged_links = 0
         self.incomplete = False
         self.parts_seen = 0
         self._stop = False
@@ -421,6 +432,10 @@ class _Parser:
         url = url.strip()
         if not url:
             return
+        defanged = bool(_DEFANGED.search(url))
+        if defanged:
+            url = undo_defanging(url)
+            self.defanged_links += 1
         entry = self.urls.get(url)
         if entry is None:
             if len(self.urls) >= self.limits.max_urls:
@@ -432,6 +447,8 @@ class _Parser:
         entry.count += 1
         if source not in entry.sources:
             entry.sources.append(source)
+        if defanged and "defanged in source" not in entry.sources:
+            entry.sources.append("defanged in source")
         anchor = " ".join(anchor.split())
         if anchor and anchor not in entry.anchor_texts:
             entry.anchor_texts.append(anchor)

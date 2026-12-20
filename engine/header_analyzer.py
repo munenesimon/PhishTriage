@@ -17,17 +17,23 @@ def _reg(addrs: list[Address]) -> set[str]:
 
 
 def _tenant_findings(ctx: AnalysisContext) -> list[Finding]:
-    """The sender uses a free cloud-tenant address (e.g. name.onmicrosoft.com) rather than an organisation's domain."""
-    tenants = {registrable_domain(d) for d in ctx.det("domain", "free_tenant_domains", [])}
+    """The sender uses a free cloud-tenant or app-platform address (name.onmicrosoft.com, project.firebaseapp.com)
+    rather than an organisation's own domain. Matched by suffix: several of these are public suffixes, so each
+    project is its own 'registrable domain'."""
+    platforms = [d.lower().lstrip(".") for d in ctx.det("domain", "free_tenant_domains", [])]
     top = ctx.parsed.top
     for label, group in (("From", top.from_), ("Return-Path", top.return_path), ("Reply-To", top.reply_to)):
         for a in group:
-            if a.domain and registrable_domain(a.domain) in tenants:
-                return [Finding("SND-010", Category.SENDER, Severity.LOW, "Sender uses a default cloud-tenant address",
-                                f"{a.domain} is a default Microsoft 365 tenant domain. Anyone can create one in minutes, so "
-                                "phishing campaigns often send from them; established organisations usually send from "
-                                "their own domain. Legitimate trials, tests and small organisations use them too.",
-                                f"header:{label}", EvidenceStatus.VERIFIED, {"domain": a.domain},
+            dom = (a.domain or "").lower().rstrip(".")
+            hit = next((p for p in platforms if dom == p or dom.endswith("." + p)), None)
+            if hit:
+                return [Finding("SND-010", Category.SENDER, Severity.LOW,
+                                "Sender uses a default cloud-tenant or app-platform address",
+                                f"{dom} is a free address on {hit} (a default cloud tenant or app-hosting project). Anyone "
+                                "can create one in minutes, so phishing campaigns often send from them; established "
+                                "organisations usually send from their own domain. Trials, tests, small organisations and "
+                                "apps' own account emails use them too.",
+                                f"header:{label}", EvidenceStatus.VERIFIED, {"domain": dom, "platform": hit},
                                 signal_group="sender-infra")]
     return []
 
@@ -114,7 +120,45 @@ def _analyze_message(ctx: AnalysisContext, rec: MessageRecord) -> list[Finding]:
                                         "watch_kind": w.kind},
                                        signal_group=f"sender-dn{at}"))
                     break
+            else:
+                out.extend(_brand_from_own_images(ctx, rec.path, name, tokens, from_reg, at))
     return out
+
+
+GENERIC_LABELS = {"www", "mail", "email", "cdn", "img", "images", "static", "assets", "media", "news", "info", "team",
+                  "support", "service", "noreply", "app", "web", "online", "the", "and", "bank", "group"}
+
+
+def _brand_from_own_images(ctx: AnalysisContext, path: str, name: str, tokens: set[str], from_reg: str,
+                           at: str) -> list[Finding]:
+    """The display name names an organisation whose own domain serves the message's images (its logo), but the message
+    comes from elsewhere: the message itself shows which brand it imitates, so no brand list is needed.
+    Not raised when the sender's own name is in the display name ('Microsoft Azure' from microsoft.com with images on
+    azure.net is one company using several domains), when the sending domain carries the same name (acme-mail.com for
+    Acme), or for a known brand-owned domain. Only images of this message count, not those of forwarded messages."""
+    if not from_reg:
+        return []
+    owned = {registrable_domain(d) for d in ctx.det("domain", "brand_owned_domains", [])}
+    from_label = split_domain(from_reg)[1]
+    if from_label in tokens:
+        return []
+    for u in ctx.parsed.urls:
+        if "html:img" not in u.sources or not u.host or path not in u.message_paths:
+            continue
+        reg = registrable_domain(u.host)
+        label = split_domain(reg)[1] if reg else ""
+        if (len(label) < 3 or label in GENERIC_LABELS or label not in tokens or reg == from_reg or reg in owned
+                or label in from_label):
+            continue
+        return [Finding("SND-011", Category.SENDER, Severity.MEDIUM,
+                        f"Display name and images claim '{label}', but the sender is unrelated",
+                        f"The display name says {name!r} and the message loads its images from {reg}, the site of that "
+                        f"name, yet it was sent from {from_reg}. Phishing kits often hotlink the real brand's logo. "
+                        "Organisations sometimes send through other domains, so confirm before trusting either way.",
+                        f"header:From{at}", EvidenceStatus.VERIFIED,
+                        {"display_name": name, "image_domain": reg, "actual_domain": from_reg},
+                        signal_group=f"sender-dn{at}")]
+    return []
 
 
 def _relay_findings(ctx: AnalysisContext) -> list[Finding]:

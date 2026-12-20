@@ -18,7 +18,10 @@ RULES: list[tuple[str, str, Severity, str, list[str]]] = [
      [r"\b(verify|confirm|validate|update|re-?enter|reset)\b" + _W % 40 + r"\b(password|credentials|log-?in|sign-?in|account details)\b",
       r"\b(enter|provide|submit|send)\b" + _W % 30 + r"\b(password|username|pin|ssn|social security|card number|cvv|credentials)\b",
       r"\bsign in to (view|keep|restore|avoid|secure)\b",
-      r"\byour (password|account) (will )?(expire|expires|has expired)\b"]),
+      r"\byour (password|account) (will )?(expire|expires|has expired)\b",
+      # bank / authenticator "token" lures: "complete the update of your Digital Token", "re-activate your secure key"
+      r"\b(update|renew|re-?activate|re-?validate|re-?register|re-?link|re-?sync)\b" + _W % 40
+      + r"\b(digital|security|authentication|soft|secure|hardware) (token|key)\b"]),
     ("CNT-002", "Payment or bank-detail change request", Severity.MEDIUM,
      "The text pushes a payment, a bank-detail change or a payment problem, typical of invoice fraud.",
      [r"\b(change|update|new)\b" + _W % 30 + r"\b(bank|banking|payment|account) (details|information|number|instructions)\b",
@@ -29,7 +32,10 @@ RULES: list[tuple[str, str, Severity, str, list[str]]] = [
      "The text uses urgency or threats of loss of access to pressure the reader.",
      [r"\b(urgent(ly)?|immediately|asap|right away|within (24|48) hours|final notice|last warning)\b",
       r"\b(account|access|mailbox|service)\b" + _W % 30 + r"\b(suspend(ed)?|disabled|terminated|locked|closed|deactivated|restricted)\b",
-      r"\bfailure to (comply|respond|verify)\b", r"\bact now\b"]),
+      r"\bfailure to (comply|respond|verify)\b", r"\bact now\b",
+      r"\b(token|account|card|access|services?)\b" + _W % 40
+      + r"\b(no longer valid|is (now )?invalid|has been invalidated|temporarily (affected|restricted|unavailable|limited|suspended))\b",
+      r"\b(to (ensure|avoid|prevent|maintain))\b" + _W % 20 + r"\b(uninterrupted|continued|continuous|disruption|interruption)\b"]),
     ("CNT-004", "Impersonation cue", Severity.LOW,
      "The text claims to come from an IT/security function or an executive, a common impersonation pattern.",
      [r"\b(it|it support|help ?desk|security|admin(istrator)?) (team|department|desk)\b",

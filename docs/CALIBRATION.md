@@ -129,3 +129,27 @@ receiving system: High and High. Risk scores did not change; the corpus is uncha
   one kind, because they are correlated, but the explanation now names what actually contributed, with rule IDs, e.g.
   "attachments (ATT-002, INS-016); message text (CNT-009); sender headers (SND-001)". "Authentication" appears only when
   an authentication finding contributed.
+
+## Round 11: shared bank "digital token" phish rated Low (rules 1.6.0-rc2)
+A real, already-defanged phish (bank display name, sender on a Firebase project, the bank's logo hotlinked from the
+bank's site, "token no longer valid / update your Digital Token") scored Low 6. Causes and fixes:
+* **Defanged links were treated as malformed** (3 × URL-015) and never analysed. Links written as `hxxps://`, `[.]`,
+  `(.)`, `[dot]` or `[:]` are now read as the links they stand for (nothing is fetched; displays defang again).
+  New URL-016 (info, 0 points) says the copy was edited after delivery, so DKIM over the body cannot verify.
+* **White text on a coloured button counted as hidden** (CNT-010 on "Update Your ... Token", white on red). White text
+  is now hidden only against a white or near-white background; the nearest background wins, so a white box inside a
+  coloured one still hides white text.
+* **Free app-platform senders**: SND-010 now also covers firebaseapp.com, web.app, appspot.com, herokuapp.com,
+  netlify.app, vercel.app, pages.dev, glitch.me, onrender.com and azurewebsites.net, matched by suffix (several are
+  public suffixes, so each project is its own registrable domain).
+* **New SND-011 (medium, 18, sender-anomaly group)**: the display name names a brand whose own domain serves the
+  message's images, but the sender is unrelated. No brand list is needed. Not raised when the sender's own name is in
+  the display name (one company, several domains), when the sending domain carries the brand's name, for brand-owned
+  domains, or for images of a forwarded message.
+* **Wording**: CNT-001 now covers updating/re-activating a digital, security or authentication token or key (not
+  "API token"); CNT-003 covers a token/account/card being "no longer valid" or services "temporarily affected", and
+  "to ensure uninterrupted access".
+* Result: the sample scores High 55, confidence Medium (SND-011 18, CNT-001 14, COR-001 12, CNT-003 6, SND-010 5).
+  The real Microsoft newsletter from round 7 stays Low 9; an early draft of SND-011 raised it to Medium 39 (one company
+  with several domains, and images from forwarded messages), which is why those two exclusions exist. Corpus: no false
+  positives or negatives.
