@@ -4,6 +4,7 @@ Needs Playwright with Chromium (pip install playwright && python -m playwright i
 Streamlit's own styles set nowrap on table cells; app.TABLE_CSS must override them at every width.
 """
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -74,10 +75,10 @@ def test_no_table_is_wider_than_the_page(app_url, width):
     page.goto(url, wait_until="networkidle")
     page.set_input_files("input[type=file]", str(eml))
     page.wait_for_timeout(1500)
-    page.get_by_role("button", name="Analyse", exact=True).click()
+    page.get_by_role("button", name=re.compile(r"Analyse$")).click()
     page.get_by_role("tab", name="Findings", exact=True).first.wait_for(timeout=30000)
     checked = 0
-    for tab in ("Assessment", "Findings", "Attachments", "Indicators", "Authentication"):
+    for tab in ("Findings", "Score details", "Message", "Links & files"):
         loc = page.get_by_role("tab", name=tab, exact=True)
         if not loc.count():
             continue
@@ -103,9 +104,9 @@ def test_short_values_and_headers_do_not_break_mid_word_on_a_wide_screen(app_url
     page.goto(url, wait_until="networkidle")
     page.set_input_files("input[type=file]", str(eml))
     page.wait_for_timeout(1500)
-    page.get_by_role("button", name="Analyse", exact=True).click()
+    page.get_by_role("button", name=re.compile(r"Analyse$")).click()
     page.get_by_role("tab", name="Findings", exact=True).first.wait_for(timeout=30000)
-    page.get_by_role("tab", name="Findings", exact=True).first.click()
+    page.get_by_role("tab", name="Links & files", exact=True).first.click()
     page.wait_for_timeout(800)
     res = page.evaluate("""() => {
         const vis = [...document.querySelectorAll('[data-testid="stTable"]')].filter(e => e.offsetParent);
@@ -118,6 +119,6 @@ def test_short_values_and_headers_do_not_break_mid_word_on_a_wide_screen(app_url
     }""")
     page.close()
     values = {text for text, _ in res}
-    assert {"rule", "severity", "evidence"} <= values and any("-" in v and v[:3].isupper() for v in values)  # IDs
+    assert {"ref", "role", "sources", "seen"} <= values
     wrapped = [text for text, n in res if n > 1 and " " not in text]
     assert not wrapped, f"broke mid-word: {wrapped}"

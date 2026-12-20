@@ -11,6 +11,7 @@ Security notes
 """
 from __future__ import annotations
 
+import html
 import json
 import logging
 import os
@@ -42,12 +43,13 @@ from reports.exports import ExportError, export_json, export_pdf
 
 st.set_page_config(page_title="PhishTriage", page_icon="🎣", layout="wide")
 
-BAND_LABEL = {"low": "LOW", "medium": "MEDIUM", "high": "HIGH", "inconclusive": "INCONCLUSIVE"}
 
 
 log = logging.getLogger("phishtriage.app")
 
 TABLE_CSS = """<style>
+[data-testid="stMainBlockContainer"] { padding-top: 4.2rem !important; }
+[data-testid="stMetricValue"] { font-size: 1.6rem !important; }
 /* Tables must never hide content: they fit the column and every cell wraps, including long unbroken strings such as
    hashes, base64 and URLs. !important is needed because Streamlit's own table styles come later and set nowrap. */
 [data-testid="stTable"] table { width: 100% !important; max-width: 100% !important; }
@@ -123,12 +125,6 @@ def addr_rows(addrs: list[dict]) -> list[dict]:
     return [{"display name": a["display_name"], "address": a["address"], "domain": a["domain"]} for a in addrs]
 
 
-def band_banner(a: dict) -> None:
-    band = a["risk_band"]
-    text = f"Risk: {BAND_LABEL[band]}   |   {score_text(a)}   |   Confidence: {a['confidence'].upper()}"
-    {"low": st.success, "medium": st.warning, "high": st.error, "inconclusive": st.info}[band](text)
-
-
 def lookup_status(report: dict) -> str:
     """One line so a score is never compared without knowing whether external lookups contributed."""
     results = report.get("provider_results") or []
@@ -139,34 +135,6 @@ def lookup_status(report: dict) -> str:
     providers = sorted({o["provider"] for o in results})
     return (f"External lookups: {len(results)} result(s) from {', '.join(providers)}; {len(usable)} with a usable verdict; "
             f"{freshness_summary(results)}. They are included in the score.")
-
-
-def render_assessment(report: dict) -> None:
-    a = report["assessment"]
-    if a.get("status") != "assessed":
-        st.info("This investigation has not been assessed.")
-        return
-    band_banner(a)
-    st.text(lookup_status(report))
-    st.text(a["rationale"])
-    st.caption("Why this confidence level")
-    for r in a["confidence_reasons"]:
-        st.text(f"- {r}")
-    st.caption("Score contributions (every point is traceable to a finding)")
-    titles = {(f["rule_id"], f["evidence_ref"]): f["title"] for f in report.get("findings", [])}
-    url_by_ref = {x["ref"]: x["url"] for x in report["message"]["urls"]}
-    show_table([{"rule": c["rule_id"], "finding": titles.get((c["rule_id"], c["evidence_ref"]), ""),
-                 "evidence": defang(c["evidence_ref"] + (" " + url_by_ref[c["evidence_ref"]]
-                                                         if c["evidence_ref"] in url_by_ref else "")), "weight": c["weight"], "counted": c["counted_points"],
-                 "after caps": c.get("after_caps", c["counted_points"]), "how it was counted": c["note"] or "-"}
-                for c in a["contributions"]])
-    st.caption("'after caps' is what each row finally adds; the rows add up to the score. Rows that share a signal "
-               "group (for example, results for the same site) count once in full and then x0.25.")
-    for line in a["caps_applied"]:
-        st.text(f"Cap applied: {line}")
-    st.caption("Recommended actions")
-    for line in a["recommended_actions"]:
-        st.text(f"- {line}")
 
 
 def render_authentication(report: dict) -> None:
@@ -474,48 +442,145 @@ def render_hidden_message(report: dict) -> None:
     render_decoded([(d["where"], d) for d in dec], "msg")
 
 
+
+# --- Report summary --------------------------------------------------------------------------------------------------
+# Only constants and program-produced values (bands, counts, rule titles from our own templates passed through
+# md_escape) go into markdown; anything taken from the email is shown with st.text.
+VERDICT = {
+    "high": ("High risk", "Treat this as phishing.", "#b42318", "#fef3f2", "#fda29b"),
+    "medium": ("Medium risk", "Suspicious. Verify with the sender through a channel you trust before acting.",
+               "#b54708", "#fffaeb", "#fec84b"),
+    "low": ("Low risk", "No strong warning signs found. This is not proof that the message is safe.",
+            "#027a48", "#ecfdf3", "#6ce9a6"),
+    "inconclusive": ("Inconclusive", "There is not enough evidence to judge this message.",
+                     "#475467", "#f2f4f7", "#d0d5dd"),
+}
+SEVERITY = {"critical": ("Critical", "red"), "high": ("High", "red"), "medium": ("Medium", "orange"),
+            "low": ("Low", "blue"), "info": ("Info", "gray")}
+SEV_ORDER = ["critical", "high", "medium", "low", "info"]
+
+
+def verdict_card(a: dict) -> None:
+    title, advice, fg, bg, border = VERDICT[a["risk_band"]]
+    st.markdown(
+        f'''<div style="background:{bg};border:1px solid {border};border-left:6px solid {fg};border-radius:10px;
+        padding:14px 18px;margin:4px 0 10px 0"><div style="color:{fg};font-size:1.45rem;font-weight:700;
+        line-height:1.2">{html.escape(title)}</div><div style="color:#344054;margin-top:4px">{html.escape(advice)}</div></div>''',
+        unsafe_allow_html=True)                       # constants only (band styles and advice text)
+
+
+def render_verdict(report: dict) -> None:
+    """The answer first: risk, why, and what to do now."""
+    a = report["assessment"]
+    if a.get("status") != "assessed":
+        st.info("This investigation has not been assessed.")
+        return
+    verdict_card(a)
+    results = report.get("provider_results") or []
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Risk score", f"{a['risk_score']} / 100")
+    c2.metric("Confidence", a["confidence"].capitalize(),
+              help="How complete and trustworthy the evidence is, not how dangerous the message is.")
+    c3.metric("External lookups", f"{len(results)} results" if results else "Not run",
+              help="Reputation lookups are optional. Start them from the Lookups tab. Without them the score uses "
+                   "only what is in the message.")
+    titles = {(f["rule_id"], f["evidence_ref"]): f["title"] for f in report.get("findings", [])}
+    top = sorted(a.get("contributions", []), key=lambda c: -c.get("after_caps", c["counted_points"]))[:3]
+    if top:
+        st.markdown("**Main reasons**")
+        st.text("\n".join("\u2022 " + titles.get((c["rule_id"], c["evidence_ref"]), c["rule_id"]) for c in top))
+    actions = a.get("recommended_actions") or []
+    if actions:
+        st.markdown("**What to do now**")
+        for line in actions[:3]:
+            st.markdown("- " + md_escape(line))
+        if len(actions) > 3:
+            with st.expander(f"{len(actions) - 3} more recommendations"):
+                for line in actions[3:]:
+                    st.markdown("- " + md_escape(line))
+
+
+def render_findings_grouped(report: dict) -> None:
+    """What was found, most serious first, in plain language. Informational notes are folded away."""
+    findings = sorted(report.get("findings", []), key=lambda f: SEV_ORDER.index(f["severity"])
+                      if f["severity"] in SEV_ORDER else 9)
+    if not findings:
+        st.text("Nothing suspicious was found in this message.")
+        return
+    main = [f for f in findings if f["severity"] != "info"]
+    info = [f for f in findings if f["severity"] == "info"]
+
+    def one(f: dict) -> None:
+        with st.container(border=True):
+            label, colour = SEVERITY.get(f["severity"], (f["severity"], "gray"))
+            c1, c2 = st.columns([1, 6])
+            with c1:
+                st.badge(label, color=colour)
+                st.caption(f["rule_id"])
+            with c2:
+                st.markdown(f"**{md_escape(f['title'])}**")     # escaped: titles can quote names from the email
+                st.text(f["rationale"])
+                if f["evidence_status"] != "verified":
+                    st.caption(f"Evidence: {md_escape(f['evidence_status'])}")
+    for f in main:
+        one(f)
+    if info:
+        with st.expander(f"Informational notes ({len(info)}): context, not counted as warning signs"):
+            for f in info:
+                one(f)
+
+
+def render_score_detail(report: dict) -> None:
+    a = report["assessment"]
+    st.text(lookup_status(report))
+    st.text(a["rationale"])
+    st.markdown("**Why this confidence level**")
+    st.text("\n".join(f"\u2022 {r}" for r in a["confidence_reasons"]))
+    st.markdown("**Score contributions** (every point is traceable to a finding)")
+    titles = {(f["rule_id"], f["evidence_ref"]): f["title"] for f in report.get("findings", [])}
+    url_by_ref = {x["ref"]: x["url"] for x in report["message"]["urls"]}
+    show_table([{"rule": c["rule_id"], "finding": titles.get((c["rule_id"], c["evidence_ref"]), ""),
+                 "evidence": defang(c["evidence_ref"] + (" " + url_by_ref[c["evidence_ref"]]
+                                                         if c["evidence_ref"] in url_by_ref else "")),
+                 "weight": c["weight"], "counted": c["counted_points"],
+                 "after caps": c.get("after_caps", c["counted_points"]), "how it was counted": c["note"] or "-"}
+                for c in a["contributions"]])
+    st.caption("'after caps' is what each row finally adds; the rows add up to the score. Rows that share a signal "
+               "group (for example, results for the same site) count once in full and then x0.25.")
+    for line in a["caps_applied"]:
+        st.text(f"Cap applied: {line}")
+
+
 def render_report(report: dict, settings: Settings, repo: Repository) -> None:
     inv, msg = report["investigation"], report["message"]
     top = msg["messages"][0]
-
-    c1, c2, c3 = st.columns(3)
-    with c1:
-        show_text("Reference", inv["reference"])
-    with c2:
-        show_text("Message SHA-256", inv["message_sha256"])
-    with c3:
-        show_text("Rules version", inv["rules_version"])
     src = inv.get("source") or {"label": "Email file (.eml)", "fidelity": "original", "notes": []}
-    show_text("Source", f"{src['label']} ({FIDELITY_TEXT.get(src['fidelity'], src['fidelity'])})"
-              + (f", message {src['index']} of {src['total']}" if src.get("index") else ""))
-    for note in src.get("notes", []):
-        st.text("  " + note)                                    # may quote attachment names: plain text only
+
+    st.caption(f"Investigation {inv['reference']}  \u00b7  rules {inv['rules_version']}")
+    st.text(f"Subject: {top['subject'] or '(none)'}\n"
+            f"From:    {', '.join(x['address'] for x in top['from']) or '(none)'}")
     if msg["incomplete"]:
         st.warning("Parsing limits were reached: analysis is incomplete and the result is treated as unknown where appropriate.")
+    render_verdict(report)
 
-    tabs = st.tabs(["Assessment", "Findings", "Enrichment", "Authentication", "Observations", "Indicators", "Attachments", "Exports", "Raw JSON"])
+    tabs = st.tabs(["Findings", "Score details", "Message", "Links & files", "Lookups", "Export"])
     with tabs[0]:
-        render_assessment(report)
-    with tabs[2]:
-        render_enrichment(report, settings, repo)
+        render_findings_grouped(report)
     with tabs[1]:
-        if report["findings"]:
-            show_table([{"rule": f["rule_id"], "severity": f["severity"], "evidence": f["evidence_status"],
-                           "title": f["title"], "rationale": f["rationale"], "ref": f["evidence_ref"]}
-                          for f in report["findings"]], hide_index=True, width="stretch")
-            with st.expander("Evidence detail"):
-                for f in report["findings"]:
-                    if f["evidence"]:
-                        st.caption(f"{f['rule_id']} ({f['evidence_ref']})")
-                        st.code(json.dumps(f["evidence"], indent=2, ensure_ascii=True)[:4000], language="json")
-        else:
-            st.text("No findings recorded.")
-    with tabs[3]:
-        render_authentication(report)
+        if report["assessment"].get("status") == "assessed":
+            render_score_detail(report)
+        with st.expander("Raw evidence for each finding"):
+            for f in report["findings"]:
+                if f["evidence"]:
+                    st.caption(f"{f['rule_id']} ({md_escape(f['evidence_ref'])})")
+                    st.code(json.dumps(f["evidence"], indent=2, ensure_ascii=True)[:4000], language="json")
     with tabs[4]:
-        show_text("Subject", top["subject"])
-        show_text("Date", top["date"])
-        show_text("Message-ID", top["message_id"])
+        render_enrichment(report, settings, repo)
+    with tabs[2]:
+        st.markdown("**Headers**")
+        show_table([{"header": "Subject", "value": top["subject"] or "(none)"},
+                    {"header": "Date", "value": top["date"] or "(none)"},
+                    {"header": "Message-ID", "value": top["message_id"] or "(none)"}])
         for title, key in (("From", "from"), ("Reply-To", "reply_to"), ("Return-Path", "return_path"),
                            ("Sender", "sender"), ("To", "to"), ("Cc", "cc")):
             if top[key]:
@@ -537,7 +602,10 @@ def render_report(report: dict, settings: Settings, repo: Repository) -> None:
             st.code(top["html_source"]["text"] or "(none)", language=None)
         for w in msg["warnings"]:
             st.text(f"Parsing note: {w}")
-    with tabs[5]:
+        st.markdown("**Sender authentication (SPF, DKIM, DMARC)**")
+        render_authentication(report)
+    with tabs[3]:
+        st.markdown("**Links**")
         st.caption("Indicators are defanged. Nothing is opened or fetched.")
         brands = {w.domain for w in build_watchlist(load_user_config(settings.data_dir)) if w.kind == "brand"}
         show_table([{"ref": u["ref"], "url (defanged)": u["defanged"], "role": url_label(u, brands),
@@ -553,7 +621,9 @@ def render_report(report: dict, settings: Settings, repo: Repository) -> None:
                            "reverse DNS": defang(r["rdns"]) if r["rdns"] else "", "ip": defang(r["ip"]) if r["ip"] else "",
                            "network (country / AS)": geo_text(r.get("geo")), "received by": defang(r["by_host"])}
                           for r in msg["relays"]], hide_index=True, width="stretch")
-    with tabs[6]:
+        st.markdown("**Attachments**")
+        if not msg["attachments"]:
+            st.text("No attachments.")
         show_table([{"ref": x["ref"], "filename": x["filename"], "declared type": x["declared_mime"],
                        "detected type": x["detected_type"], "size": x["size"], "sha256": x["sha256"],
                        "flags": ", ".join(x["filename_flags"] + x.get("content_flags", [])), "note": x["note"]}
@@ -561,15 +631,22 @@ def render_report(report: dict, settings: Settings, repo: Repository) -> None:
         st.caption("Attachments are never run or stored. Archive contents are examined only if you enabled inspection.")
         render_scanners(report)
         render_inspection(report)
-    with tabs[7]:
+    with tabs[5]:
         render_exports(report, settings, repo)
-    with tabs[8]:
         text = json.dumps(report, indent=2, ensure_ascii=False)
         st.download_button("Download full JSON report", text, file_name=f"{inv['reference']}.json", mime="application/json")
-        st.code(text[:50_000], language="json")
-    st.caption("Limitations")
-    for line in report["limitations"]:
-        st.text(f"- {line}")
+        with st.expander("Case details"):
+            show_text("Reference", inv["reference"])
+            show_text("Message SHA-256", inv["message_sha256"])
+            show_text("Rules version", inv["rules_version"])
+            show_text("Source", f"{src['label']} ({FIDELITY_TEXT.get(src['fidelity'], src['fidelity'])})"
+                      + (f", message {src['index']} of {src['total']}" if src.get("index") else ""))
+            for note in src.get("notes", []):
+                st.text("  " + note)                            # may quote attachment names: plain text only
+        with st.expander("Raw JSON report"):
+            st.code(text[:50_000], language="json")
+    with st.expander("Limitations of this assessment"):
+        st.text("\n".join(f"\u2022 {line}" for line in report["limitations"]))
 
 
 def _take_batch(batch: BatchResult, name: str) -> None:
@@ -618,18 +695,35 @@ def render_batch(b: dict, repo: Repository) -> None:
             st.rerun()
 
 
+def _new_analysis() -> None:
+    st.session_state.pop("current", None)
+    st.session_state.pop("batch", None)
+
+
 def page_analyze(settings: Settings, repo: Repository) -> None:
-    st.write("Analyse the **original** message: an `.eml`, an Outlook `.msg`, an Apple Mail `.emlx` or a whole mailbox "
-             "(`.mbox`). Do not forward it first. Nothing leaves this device unless you enable lookups in Settings.")
-    mode = st.radio("Input", ["Upload a file", "Paste message source"], horizontal=True, label_visibility="collapsed")
+    showing = bool(st.session_state.get("current") or st.session_state.get("batch"))
+    if showing:
+        st.button("Analyse another message", icon=":material/add:", on_click=_new_analysis)
+        return _show_current(settings, repo)
+    st.markdown("#### Check a suspicious email")
+    st.write("Use the **original** message file: save it from your mail app rather than forwarding it, so the "
+             "evidence stays intact. Nothing leaves this computer unless you start lookups yourself.")
+    with st.expander("How do I get the original email file?"):
+        st.markdown("- **Gmail:** open the message, then *More (⋮) > Download message* (.eml), or *Show original* "
+                    "and copy everything into *Paste message source* below.\n"
+                    "- **Outlook (desktop):** drag the message to a folder to get a `.msg` file.\n"
+                    "- **Apple Mail:** *File > Save As*, format *Raw Message Source*, or drag it out (`.emlx`).\n"
+                    "- **A whole mailbox:** Thunderbird or Google Takeout `.mbox` files work too (up to 200 messages).")
+    mode = st.segmented_control("Input", ["Upload a file", "Paste message source"], default="Upload a file",
+                                label_visibility="collapsed") or "Upload a file"
     batch: BatchResult | None = None
     try:
         if mode == "Upload a file":
-            up = st.file_uploader("Email or mailbox file", type=UPLOAD_TYPES, accept_multiple_files=False,
+            up = st.file_uploader("Email file (.eml, .msg, .emlx) or mailbox (.mbox)", type=UPLOAD_TYPES, accept_multiple_files=False,
                                   help="A mailbox file without an extension (Thunderbird, Gmail Takeout) can be renamed "
                                        "to .mbox. Outlook .msg files are converted; their DKIM signatures cannot be "
                                        "re-checked.")
-            if up is not None and st.button("Analyse", type="primary"):
+            if up is not None and st.button("Analyse", type="primary", icon=":material/search:"):
                 with st.spinner("Analysing..."):
                     batch = analyze_upload(up.getvalue(), up.name, settings, repo)
                 name = up.name
@@ -637,7 +731,7 @@ def page_analyze(settings: Settings, repo: Repository) -> None:
             text = st.text_area("Raw message source", height=220, placeholder="Received: from ...\nFrom: ...\nSubject: ...",
                                 help="Gmail: More > Show original > Copy to clipboard. Outlook: File > Properties for the "
                                      "headers, or View > View message source. Paste everything, headers first.")
-            if text.strip() and st.button("Analyse", type="primary"):
+            if text.strip() and st.button("Analyse", type="primary", icon=":material/search:"):
                 with st.spinner("Analysing..."):
                     batch = analyze_paste(text, settings, repo)
                 name = "pasted message"
@@ -648,6 +742,10 @@ def page_analyze(settings: Settings, repo: Repository) -> None:
         st.error("Unexpected error while analysing this input. Details were written to the log.")
     if batch is not None:
         _take_batch(batch, name)
+        st.rerun()
+
+
+def _show_current(settings: Settings, repo: Repository) -> None:
     if st.session_state.get("batch"):
         render_batch(st.session_state["batch"], repo)
     ref = st.session_state.get("current")
@@ -668,7 +766,12 @@ def show_deletion(out) -> None:
         st.warning("These were NOT deleted because a file could not be removed: " + ", ".join(out.kept))
 
 
+RISK_MARK = {"high": "\U0001f534 high", "medium": "\U0001f7e0 medium", "low": "\U0001f7e2 low",
+             "inconclusive": "\u26aa inconclusive"}
+
+
 def page_history(settings: Settings, repo: Repository) -> None:
+    st.markdown("#### Past investigations")
     c1, c2 = st.columns([3, 1])
     with c1:
         term = st.text_input("Search (reference, subject, sender, hash, URL, domain, IP, attachment)")
@@ -680,15 +783,17 @@ def page_history(settings: Settings, repo: Repository) -> None:
         return
     table = st.dataframe(
         [{"reference": r.reference, "created": r.created_at.strftime("%Y-%m-%d %H:%M"), "subject": r.subject,
-          "from": r.from_address, "risk": r.risk_band or "not assessed", "score": r.risk_score,
+          "from": r.from_address, "risk": RISK_MARK.get(r.risk_band or "", "\u26aa not assessed"), "score": r.risk_score,
           "confidence": r.confidence or "-"} for r in rows],
         hide_index=True, width="stretch", on_select="rerun", selection_mode="multi-row", key="history_table")
     chosen = [rows[i].reference for i in table.selection.rows]
     c1, c2 = st.columns(2)
     with c1:
-        if len(chosen) == 1 and st.button("Open selected"):
+        if st.button("Open report", type="primary", icon=":material/open_in_new:", disabled=len(chosen) != 1,
+                     help="Select one row (tick its box) to open it."):
+            st.session_state.pop("batch", None)
             st.session_state["current"] = chosen[0]
-            st.session_state["flash"] = f"Opened {chosen[0]}. Switch to the Analyse tab to view it."
+            st.switch_page(PAGES["analyse"])
     with c2:
         confirm = st.checkbox(f"I understand: delete {len(chosen)} selected investigation(s) and their saved files", disabled=not chosen)
         if chosen and confirm and st.button("Delete selected"):
@@ -942,20 +1047,33 @@ def page_ip_locator(settings: Settings, repo: Repository) -> None:
     st.caption("Geolocation is context only. It is not used in scoring and says nothing about whether an address is safe.")
 
 
+PAGES: dict[str, "st.Page"] = {}
+
+
+def _page(fn):
+    def run() -> None:
+        settings, repo = get_services()
+        fn(settings, repo)
+    run.__name__ = fn.__name__.replace("page_", "")
+    return run
+
+
 def main() -> None:
-    settings, repo = get_services()
     st.markdown(TABLE_CSS, unsafe_allow_html=True)       # constant stylesheet only; never email-derived content
-    st.title("PhishTriage")
-    st.caption("Local-first phishing email triage. Evidence first; a missing result is unknown, not clean.")
-    t1, t2, t3, t4 = st.tabs(["Analyse", "IP Locator", "History", "Settings"])
-    with t1:
-        page_analyze(settings, repo)
-    with t2:
-        page_ip_locator(settings, repo)
-    with t3:
-        page_history(settings, repo)
-    with t4:
-        page_settings(settings, repo)
+    PAGES.update({
+        "analyse": st.Page(_page(page_analyze), title="Analyse", icon=":material/mail:", default=True),
+        "history": st.Page(_page(page_history), title="History", icon=":material/history:"),
+        "ip": st.Page(_page(page_ip_locator), title="IP Locator", icon=":material/travel_explore:"),
+        "settings": st.Page(_page(page_settings), title="Settings", icon=":material/settings:"),
+    })
+    nav = st.navigation(list(PAGES.values()), position="top")
+    want = st.session_state.pop("open_page", None)          # set by History ("Open report") and by tests
+    if want in PAGES and nav is not PAGES[want]:
+        st.switch_page(PAGES[want])
+    st.markdown("<div style='font-size:1.35rem;font-weight:700;margin:-6px 0 0 0'>\U0001f3a3 PhishTriage</div>"
+                "<div style='color:#667085;font-size:0.85rem;margin-bottom:8px'>Local-first phishing triage. "
+                "A missing result means unknown, not clean.</div>", unsafe_allow_html=True)   # constants only
+    nav.run()
 
 
 main()

@@ -1,4 +1,5 @@
 """Smoke test the Streamlit UI headlessly, including rendering a stored report."""
+import re
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,13 @@ def app_env(tmp_path, monkeypatch):
     st.cache_resource.clear()
     yield tmp_path / "ud"
     st.cache_resource.clear()
+
+
+def _at(page):
+    """Open one page of the app (pages are real pages now, not tabs that all render at once)."""
+    at = AppTest.from_file(APP, default_timeout=30)
+    at.session_state["open_page"] = page
+    return at.run()
 
 
 def test_app_loads_with_no_exceptions(app_env):
@@ -57,8 +65,9 @@ def test_ui_shows_risk_banner_and_findings(app_env):
     at.session_state["current"] = ref
     at.run()
     assert not at.exception
-    banners = [e.value for e in at.error] + [e.value for e in at.warning] + [e.value for e in at.success]
-    assert any(b.startswith("Risk: ") and "Confidence:" in b for b in banners), banners
+    verdict = " ".join(m.value for m in at.markdown)
+    assert re.search(r">(High|Medium|Low) risk<|>Inconclusive<", verdict), verdict[:300]
+    assert {m.label for m in at.metric} >= {"Risk score", "Confidence", "External lookups"}
 
 
 def test_ui_export_pdf_button_creates_file_and_download(app_env):
@@ -75,7 +84,7 @@ def test_ui_export_pdf_button_creates_file_and_download(app_env):
 
 def test_ui_settings_are_saved_and_applied(app_env):
     from config.user_config import load_user_config
-    at = AppTest.from_file(APP, default_timeout=30).run()
+    at = _at("settings")
     at.text_area[0].set_value("MX.Example.net\n\n  mx2.example.net ")
     at.text_area[1].set_value("acmecorp.com")
     next(b for b in at.button if b.label == "Save analysis settings").click().run()
@@ -190,7 +199,7 @@ def test_provider_results_are_shown_defanged_with_their_verdicts(app_env):
 # ------------------------------------------------------------- key handling
 def test_saved_key_is_stored_cleared_from_the_page_and_never_displayed(app_env):
     from config.secrets import SecretStore
-    at = AppTest.from_file(APP, default_timeout=30).run()
+    at = _at("settings")
     at.text_input(key="key_abuseipdb").set_value(KEY)
     at.button(key="save_key_abuseipdb").click().run()
     assert not at.exception
@@ -203,7 +212,7 @@ def test_saved_key_is_stored_cleared_from_the_page_and_never_displayed(app_env):
 
 
 def test_invalid_key_is_rejected_with_a_clear_message(app_env):
-    at = AppTest.from_file(APP, default_timeout=30).run()
+    at = _at("settings")
     at.text_input(key="key_otx").set_value("bad key with spaces")
     at.button(key="save_key_otx").click().run()
     assert any("does not look like an API key" in e.value for e in at.error)
@@ -214,7 +223,7 @@ def test_invalid_key_is_rejected_with_a_clear_message(app_env):
 def test_enabling_a_provider_is_saved_but_keys_never_go_in_settings_json(app_env):
     from config.user_config import load_user_config
     _enable_providers(app_env, ("otx",))
-    at = AppTest.from_file(APP, default_timeout=30).run()
+    at = _at("settings")
     at.checkbox(key="en_abuseipdb").check().run()
     cfg = load_user_config(app_env)
     assert cfg.providers_enabled["abuseipdb"] is True
@@ -266,7 +275,7 @@ def test_ui_shows_archive_members_and_defanged_indicators(app_env):
 
 def test_ui_inspection_switch_is_saved_and_off_by_default(app_env):
     from config.user_config import load_user_config
-    at = AppTest.from_file(APP, default_timeout=30).run()
+    at = _at("settings")
     box = next(c for c in at.checkbox if c.label == "Inspect the contents of PDF and ZIP-type attachments")
     assert box.value is False
     box.check()
@@ -303,14 +312,14 @@ def _texts(at):
 
 
 def test_locator_asks_for_an_address_instead_of_disabling_the_button(app_env):
-    at = AppTest.from_file(APP, default_timeout=30).run()
+    at = _at("ip")
     assert not at.button(key="iploc_go").disabled                # a disabled button can swallow the first click in a browser
     at.button(key="iploc_go").click().run()
     assert any("Enter an IP address first" in w.value for w in at.warning)
 
 
 def test_locator_classifies_a_defanged_address_without_any_database(app_env):
-    at = _locate(AppTest.from_file(APP, default_timeout=30).run(), "8[.]8[.]8[.]8")
+    at = _locate(_at("ip"), "8[.]8[.]8[.]8")
     assert not at.exception
     assert any("No local GeoIP database is configured" in i.value for i in at.info)
     assert "Defanged: 8[.]8[.]8[.]8" in _texts(at)
@@ -319,19 +328,19 @@ def test_locator_classifies_a_defanged_address_without_any_database(app_env):
 
 
 def test_locator_says_nothing_is_looked_up_for_private_addresses(app_env):
-    at = _locate(AppTest.from_file(APP, default_timeout=30).run(), "10.1.2.3")
+    at = _locate(_at("ip"), "10.1.2.3")
     assert any("not public" in i.value and "Nothing was looked up" in i.value for i in at.info)
 
 
 def test_locator_rejects_bad_input_politely(app_env):
-    at = _locate(AppTest.from_file(APP, default_timeout=30).run(), "http://evil.example/")
+    at = _locate(_at("ip"), "http://evil.example/")
     assert not at.exception and any("valid IPv4 or IPv6" in e.value for e in at.error)
 
 
 def test_locator_shows_country_and_as_but_not_coordinates_by_default(app_env, monkeypatch):
     _fake_geoip(monkeypatch)
     _configure_geoip(app_env)
-    at = _locate(AppTest.from_file(APP, default_timeout=30).run(), "8.8.8.8")
+    at = _locate(_at("ip"), "8.8.8.8")
     assert not at.exception
     visible = " ".join(str(v) for d in shown(at) for v in d.to_numpy().ravel())
     assert "Germany" in visible and "Example Hosting Ltd" in visible and "64500" in visible
@@ -342,7 +351,7 @@ def test_locator_shows_country_and_as_but_not_coordinates_by_default(app_env, mo
 def test_locator_coordinates_need_an_explicit_checkbox(app_env, monkeypatch):
     _fake_geoip(monkeypatch)
     _configure_geoip(app_env)
-    at = AppTest.from_file(APP, default_timeout=30).run()
+    at = _at("ip")
     at.checkbox(key="iploc_precise").check()
     at = _locate(at, "8.8.8.8")
     visible = " ".join(str(v) for d in shown(at) for v in d.to_numpy().ravel())
@@ -352,7 +361,7 @@ def test_locator_coordinates_need_an_explicit_checkbox(app_env, monkeypatch):
 
 def test_settings_reports_a_wrong_database_path_clearly_and_saves_it(app_env):
     from config.user_config import load_user_config
-    at = AppTest.from_file(APP, default_timeout=30).run()
+    at = _at("settings")
     at.text_input(key="geoip_city").set_value('"C:\\nowhere\\GeoLite2-City.mmdb"')
     at.button(key="geoip_save").click().run()
     assert not at.exception
@@ -362,7 +371,7 @@ def test_settings_reports_a_wrong_database_path_clearly_and_saves_it(app_env):
 
 def test_settings_confirms_a_working_database(app_env, monkeypatch):
     _fake_geoip(monkeypatch)
-    at = AppTest.from_file(APP, default_timeout=30).run()
+    at = _at("settings")
     at.text_input(key="geoip_city").set_value("C:/dbs/GeoLite2-City.mmdb")
     at.button(key="geoip_save").click().run()
     assert any("City database OK: GeoLite2-City.mmdb" in s.value and "built" in s.value for s in at.success)
@@ -384,7 +393,7 @@ def test_indicators_tab_shows_country_and_as_for_public_addresses(app_env, monke
     at.run()
     assert not at.exception
     tables = [d for d in shown(at) if "network (country / AS)" in d.columns]
-    assert len(tables) == 3                                   # IP table and relay table, plus the IP Locator tab listing the open investigation
+    assert len(tables) == 2                                   # IP table and relay table (the IP Locator is its own page now)
     assert all("DE / AS64500 Example Hosting Ltd" in set(t["network (country / AS)"]) for t in tables)
 
 
@@ -498,7 +507,10 @@ def test_every_extracted_ip_is_listed_and_located_without_typing(app_env, monkey
     at.run()
     assert not at.exception
     tables = _ip_tables(at)
-    assert len(tables) == 2                                       # Indicators tab and IP Locator tab
+    assert len(tables) == 1                                       # Links & files tab
+    at.session_state["open_page"] = "ip"
+    at.run()
+    assert len(_ip_tables(at)) == 1                               # the IP Locator lists the open investigation too
     t = tables[0]
     rows = {r["ip (defanged)"]: r for _, r in t.iterrows()}
     assert set(rows) == {"8[.]8[.]4[.]4", "1[.]1[.]1[.]1", "10[.]9[.]8[.]7"}     # headers, relay hops, attachment contents
@@ -520,7 +532,7 @@ def test_without_a_database_the_table_still_classifies_and_explains(app_env):
 
 
 def test_ip_locator_tab_prompts_when_no_investigation_is_open(app_env):
-    at = AppTest.from_file(APP, default_timeout=30).run()
+    at = _at("ip")
     assert any("listed and located here automatically" in i.value for i in at.info)
     assert _ip_tables(at) == []
 

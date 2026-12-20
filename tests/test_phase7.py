@@ -305,6 +305,8 @@ def test_ui_shows_scanner_results_and_settings(tmp_path, monkeypatch):
     assert not at.exception
     cells = [str(v) for el in at.table for v in el.value.to_numpy().ravel()]
     assert any("Macro\\_Marker" in c or "Macro_Marker" in c for c in cells)
+    at.session_state["open_page"] = "settings"                 # scanner settings live on the Settings page
+    at.run()
     labels = {c.label for c in at.checkbox}
     assert "I have read VirusTotal's terms and my use is allowed under them" in labels
     assert "Scan attachments with ClamAV" in labels and any(sb.label == "Visibility of new scans" for sb in at.selectbox)
