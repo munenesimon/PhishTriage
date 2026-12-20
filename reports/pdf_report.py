@@ -207,9 +207,11 @@ def build_pdf(report: dict[str, Any], path: Path, *, raw_indicators: bool = Fals
                          safe(row_place(r)), safe(r["note"])])
         story.append(_table(rows, [30 * mm, 24 * mm, 36 * mm, 38 * mm, 25 * mm, W - 153 * mm], st))
     if msg.get("relays"):
-        story.append(Paragraph("<b>Mail relays (hop 1 = most recent):</b> " + "; ".join(
+        story.append(Paragraph("<b>Mail relays (hop 1 = most recent; as written in the Received headers, not verified):</b> "
+                               + "; ".join(
             f"{r['hop']}: " + (ind(r["rdns"] or r["from_host"]) or "-") + (f" [{ind(r['ip'])}{', ' + safe(geo_text(r.get('geo'))) if r.get('geo') else ''}]" if r["ip"] else "")
-            + " &rarr; " + safe(r["by_host"]) for r in msg["relays"]), st["small"]))
+            + (" &rarr; " + safe(r["by_host"]) if r["by_host"] else " (receiving system not named)") for r in msg["relays"]),
+            st["small"]))
 
     hc = report.get("hidden_content") or {}
     if any(hc.get(k) for k in ("hidden_text", "invisible_chars", "decoded")):
