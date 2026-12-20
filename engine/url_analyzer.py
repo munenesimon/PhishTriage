@@ -15,6 +15,16 @@ SHORTENERS = {
     "shorturl.at", "tiny.cc", "rb.gy", "t.ly", "lnkd.in", "s.id", "v.gd", "bl.ink", "short.io",
 }
 UNCOMMON_TLDS = {"zip", "mov", "top", "xyz", "click", "gq", "tk", "ml", "cf", "ga", "icu", "cyou", "rest", "country", "kim"}
+# Corporate link-protection services wrap the real link inside their own address, so a domain in their path is the
+# destination being protected, not a disguise.
+LINK_REWRITERS = ("urldefense.com", "urldefense.proofpoint.com", "safelinks.protection.outlook.com", "mimecast.com",
+                  "mimecastprotect.com", "linkprotect.cudasvc.com", "scanner.topsec.com", "protection.sophos.com",
+                  "secure-web.cisco.com", "clicktime.symantec.com", "tmase.trendmicro.com")
+
+
+def _is_rewriter(host: str) -> bool:
+    host = (host or "").lower()
+    return any(host == r or host.endswith("." + r) for r in LINK_REWRITERS)
 DANGEROUS_SCHEMES = {"javascript", "data", "vbscript", "file"}
 # Images, stylesheets, scripts and fonts are resources, not pages: a word like "account" in their path is not a
 # sign-in link (mail clients list image addresses in the plain-text body, so they also appear as text).
@@ -137,7 +147,7 @@ def analyze_urls(ctx: AnalysisContext) -> list[Finding]:
                                ref, EvidenceStatus.VERIFIED,
                                {"url": u.url[:200], "host": host, "platform": platform,
                                 "link_text": (u.anchor_texts or [""])[0][:80]}, signal_group=grp))
-        disguise = _domain_in_path(parts.path or "", reg)
+        disguise = "" if _is_rewriter(host) else _domain_in_path(parts.path or "", reg)
         if disguise and (active or "text" in u.sources):
             out.append(Finding("URL-018", Category.URL, Severity.MEDIUM, "Link path is dressed up as a different domain",
                                f"The link goes to {host}, but its path starts with '{disguise}', which reads like a web "

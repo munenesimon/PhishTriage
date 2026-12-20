@@ -89,6 +89,26 @@ def analyze_headers(ctx: AnalysisContext) -> list[Finding]:
     return out
 
 
+_MAILTO = re.compile(r"(?i)<?\s*mailto:([^>?\s,]+)")
+
+
+def mailing_list(rec: MessageRecord) -> dict[str, str] | None:
+    """The list a message was distributed by, from its own List-Post / List-Id headers (RFC 2369/2919).
+    {'post': posting address or '', 'domain': registrable domain of the list, 'id': List-Id}, or None."""
+    h: dict[str, str] = {}
+    for n, v in rec.headers:
+        h.setdefault(n.lower(), " ".join(str(v).split()))
+    post_m = _MAILTO.search(h.get("list-post", ""))
+    post = post_m.group(1).lower() if post_m else ""
+    list_id = h.get("list-id", "")
+    id_host = (re.search(r"<([^>]+)>", list_id) or re.search(r"(\S+)$", list_id))
+    domain = registrable_domain(post.rsplit("@", 1)[-1]) if post else \
+        (registrable_domain(id_host.group(1)) if id_host else "")
+    if not domain:
+        return None
+    return {"post": post, "domain": domain, "id": list_id[:120]}
+
+
 def _analyze_message(ctx: AnalysisContext, rec: MessageRecord) -> list[Finding]:
     out: list[Finding] = []
     at = f"@{rec.path}" if rec.path != "0" else ""
@@ -113,7 +133,29 @@ def _analyze_message(ctx: AnalysisContext, rec: MessageRecord) -> list[Finding]:
 
     reply = _reg(rec.reply_to)
     webmail = {registrable_domain(d) for d in ctx.det("domain", "free_webmail_domains", [])}
-    if reply and from_reg and from_reg not in reply and (reply & webmail) and from_reg not in webmail:
+    lst = mailing_list(rec)
+    reply_addrs = {(a.address or "").lower() for a in rec.reply_to if a.address}
+    # A mailing list sets Reply-To to its posting address and the envelope sender to its bounce address. That is only
+    # accepted when the message's own list headers agree (Reply-To IS the List-Post address, or on the List-Id
+    # domain), and never for a reply to free webmail. List headers can be forged, so the fact stays visible (LST-001).
+    list_reply = bool(lst and reply_addrs and not (reply & webmail) and
+                      (reply_addrs <= {lst["post"]} if lst["post"] else reply <= {lst["domain"]}))
+    list_bounce = bool(lst and rec.return_path and
+                       {registrable_domain(a.domain) for a in rec.return_path if a.domain} <= {lst["domain"]})
+    if lst and (list_reply or list_bounce) and from_reg and from_reg != lst["domain"]:
+        out.append(Finding("LST-001", Category.SENDER, Severity.INFO,
+                           "Mailing-list message: replies and bounces go to the list",
+                           f"The message was distributed by the list {lst['id'] or lst['domain']}; "
+                           + ("replies go to the list's posting address" if list_reply else "")
+                           + (" and " if list_reply and list_bounce else "")
+                           + ("bounces go to the list" if list_bounce else "")
+                           + ". That is normal for mailing lists, so it is not counted as a sender mismatch. List "
+                           "headers can be forged: if you are not on this list, treat the message with care.",
+                           f"header:List-Id{at}", EvidenceStatus.VERIFIED,
+                           {"list": lst, "reply_to": sorted(reply_addrs), "from_domain": from_reg},
+                           signal_group=f"sender-list{at}"))
+    mismatch = bool(reply and from_reg and from_reg not in reply and not list_reply)
+    if mismatch and (reply & webmail) and from_reg not in webmail:
         # Stronger form of SND-001, raised INSTEAD of it (same fact, not counted twice): an organisation's mail whose
         # replies go to a personal webmail box is typical of a hijacked account or business-email compromise.
         out.append(Finding("SND-012", Category.SENDER, Severity.HIGH, "Replies go to a free webmail address",
@@ -123,7 +165,7 @@ def _analyze_message(ctx: AnalysisContext, rec: MessageRecord) -> list[Finding]:
                            f"header:Reply-To{at}", EvidenceStatus.VERIFIED,
                            {"from_domain": from_reg, "reply_to_domains": sorted(reply)},
                            signal_group=f"sender-reply{at}"))
-    elif reply and from_reg and from_reg not in reply:
+    elif mismatch:
         out.append(Finding("SND-001", Category.SENDER, Severity.MEDIUM, "Reply-To domain differs from From domain",
                            "Replies would go to a different organisation than the visible sender. This is a common "
                            "business-email-compromise and credential-phishing pattern, though some legitimate services "
@@ -133,7 +175,7 @@ def _analyze_message(ctx: AnalysisContext, rec: MessageRecord) -> list[Finding]:
                            signal_group=f"sender-reply{at}"))
 
     rp = {registrable_domain(a.domain) for a in rec.return_path if a.domain}
-    if rp and from_reg and from_reg not in rp:
+    if rp and from_reg and from_reg not in rp and not list_bounce:
         out.append(Finding("SND-002", Category.SENDER, Severity.LOW, "Return-Path domain differs from From domain",
                            "The envelope sender belongs to a different domain. Bulk mail and email service providers do this "
                            "legitimately, so it is weak evidence on its own.",
@@ -149,7 +191,9 @@ def _analyze_message(ctx: AnalysisContext, rec: MessageRecord) -> list[Finding]:
                            {"from_domain": from_reg, "sender_domains": sorted(snd)}, signal_group=f"sender-s{at}"))
 
     name = frm.display_name or ""
-    if name:
+    # Lists that rewrite From to their own address (for DMARC) show the author as 'author@example via listname'.
+    list_rewrite = bool(lst and from_reg == lst["domain"] and re.search(r"\s+via\s+\S+\s*$", name))
+    if name and not list_rewrite:
         embedded = {registrable_domain(m) for m in _EMAIL_IN_TEXT.findall(name)}
         embedded |= {registrable_domain(m) for m in _DOMAIN_IN_TEXT.findall(name)}
         embedded.discard("")

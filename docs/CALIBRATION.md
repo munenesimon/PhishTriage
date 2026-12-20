@@ -272,3 +272,26 @@ hours", "add your payment details", "storage is full", "pay re-shipping taxes", 
 CNT-010 (hidden text) fired on almost every message of the second folder: mostly genuine (median ~14,000 characters
 hidden with display:none, filter-evasion padding), but `font-size:1.5vw` was read as 1.5 px; CSS units are now
 converted. **Next step before broadening any wording rule: a legitimate-mail set**, so false alarms are measured too.
+
+## Round 17: legitimate-mail measurement (rules 1.6.0-rc7)
+Legitimate sets, all kept outside the repository: 350 Enron business emails (2000-2001, plain text; part rebuilt from
+an archive whose line breaks were lost, part body-only with placeholder headers) and a public Apache mailing-list
+archive (dev@airflow.apache.org, 483 messages, 2026, full routing and DKIM headers).
+
+| Set | Messages | Medium or High before | after |
+|---|---|---|---|
+| Enron | 350 | 0 | 0 |
+| Airflow dev list | 483 | 289 (60%) | 0 |
+| Spam/scam/phishing corpus, unseen folder | 1,268 | 62.8% | 62.8% (unchanged) |
+
+Causes on the mailing list, all normal list behaviour:
+* Reply-To is the list's posting address and Return-Path the list's bounce address (SND-001 + SND-002 on 279
+  messages). Now accepted only when the message's own List-Post/List-Id agree (Reply-To *is* the posting address,
+  or on the List-Id domain), never for a reply to free webmail, and the fact is shown as LST-001 (info, 0 points).
+  List headers can be forged; a forged list whose posting address is webmail still raises SND-012 (tested).
+* Lists that rewrite From to the list address show the author as "author@example via dev" (SND-003 on 8). Not
+  flagged when the From is the list's own domain and the name ends "via <list>"; without list headers it still is.
+* A Proofpoint URL Defense link carried the real address in its path (URL-018). Link-protection hostnames
+  (urldefense, Safe Links, Mimecast, ...) are exempt from that rule only.
+The urgency wording rule (CNT-003) fires on about 8% of legitimate business mail ("immediately", "asap"): it must
+stay weak and never decide a band on its own.
