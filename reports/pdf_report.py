@@ -32,12 +32,20 @@ SEV_COLOURS = {"high": "#c62828", "medium": "#ef6c00", "low": "#6d6d6d", "info":
 
 
 def safe(text: Any, limit: int | None = None) -> str:
-    """Escape for ReportLab markup and make non-Latin-1 characters explicit."""
+    """Escape for ReportLab markup and make characters outside the PDF font explicit.
+
+    Latin-1 plus the typographic punctuation the standard PDF fonts can draw (curly quotes, dashes, ellipsis, euro,
+    bullet) are shown as they are; anything else, including look-alike letters from other scripts and emoji, is
+    written as <U+XXXX> so a homograph can never pass for a Latin letter in the report."""
     s = "" if text is None else str(text)
     if limit and len(s) > limit:
         s = s[:limit] + "..."
-    s = "".join(ch if (ch in "\n\t" or 32 <= ord(ch) < 127 or 160 <= ord(ch) <= 255) else f"<U+{ord(ch):04X}>" for ch in s)
+    s = "".join(ch if (ch in "\n\t" or 32 <= ord(ch) < 127 or 160 <= ord(ch) <= 255 or ch in TYPOGRAPHY)
+                else f"<U+{ord(ch):04X}>" for ch in s)
     return escape(s)
+
+
+TYPOGRAPHY = set("\u2018\u2019\u201c\u201d\u2013\u2014\u2026\u20ac\u2022")
 
 
 def _styles() -> dict[str, ParagraphStyle]:

@@ -176,12 +176,53 @@ def _analyze_message(ctx: AnalysisContext, rec: MessageRecord) -> list[Finding]:
                                        signal_group=f"sender-dn{at}"))
                     break
             else:
-                out.extend(_brand_from_own_images(ctx, rec.path, name, tokens, from_reg, at))
+                found = _brand_from_own_images(ctx, rec.path, name, tokens, from_reg, at)
+                out.extend(found or _brand_from_text_claims(ctx, rec, name, from_reg, at))
     return out
 
 
 GENERIC_LABELS = {"www", "mail", "email", "cdn", "img", "images", "static", "assets", "media", "news", "info", "team",
                   "support", "service", "noreply", "app", "web", "online", "the", "and", "bank", "group"}
+
+
+# "Copyright 2024 by Grab SG", "(c) Acme Ltd", "Team Grab", "The Acme Team", "Thanks, Acme Support"
+_CLAIM = [re.compile(r"(?:[Cc]opyright|COPYRIGHT|\u00a9|\([cC]\))\s*(?:\u00a9\s*)?(?:\d{4}(?:\s*[-\u2013]\s*\d{4})?\s*)?"
+                     r"(?:[Bb]y\s+)?([A-Z][A-Za-z0-9&]{2,})"),
+          re.compile(r"\b[Tt]eam\s+([A-Z][A-Za-z0-9]{2,})\b"),
+          re.compile(r"\b[Tt]he\s+([A-Z][A-Za-z0-9]{2,})\s+[Tt]eam\b")]
+CLAIM_STOP = {"all", "rights", "the", "our", "your", "this", "copyright", "support", "customer", "service", "inc", "ltd",
+              "llc", "company", "team", "members", "member", "leader", "lead", "building", "player", "work"}
+
+
+def _brand_from_text_claims(ctx: AnalysisContext, rec: MessageRecord, name: str, from_reg: str, at: str) -> list[Finding]:
+    """The display name and the message's own sign-off or copyright line name the same organisation, but the
+    sender's domain is unrelated ('GrabRewards' + 'Team Grab' + 'Copyright by Grab SG', sent from fillinghome.org).
+    Two independent places in the message must agree on the name, so one stray word does not trigger it. Weaker
+    than SND-011 (a logo hotlinked from the brand's own site) and in the same signal group, so they never stack."""
+    if not from_reg or not name:
+        return []
+    owned = {registrable_domain(d) for d in ctx.det("domain", "brand_owned_domains", [])}
+    if from_reg in owned:
+        return []
+    from_label = split_domain(from_reg)[1]
+    text = "\n".join(p for p in (rec.text_body, rec.html_visible_text) if p)[:200_000]
+    display = name.casefold()
+    for pat in _CLAIM:
+        for m in pat.finditer(text):
+            claimed = m.group(1).casefold()
+            if claimed in CLAIM_STOP or claimed not in display or claimed in from_label or from_label in claimed:
+                continue
+            return [Finding("SND-013", Category.SENDER, Severity.MEDIUM,
+                            f"Message claims to be from '{m.group(1)}', but the sender is unrelated",
+                            f"The display name ({name!r}) and the message's own text ({' '.join(m.group(0).split())!r}) "
+                            f"both name {m.group(1)}, yet it was sent from {from_reg}. Hijacked or throwaway accounts "
+                            "are often used to send mail in a well-known company's name. Organisations sometimes send "
+                            "through partners, so confirm through a channel you already trust.",
+                            f"header:From{at}", EvidenceStatus.VERIFIED,
+                            {"display_name": name, "claimed": m.group(1), "claim_text": " ".join(m.group(0).split()),
+                             "actual_domain": from_reg},
+                            signal_group=f"sender-dn{at}")]
+    return []
 
 
 def _brand_from_own_images(ctx: AnalysisContext, path: str, name: str, tokens: set[str], from_reg: str,

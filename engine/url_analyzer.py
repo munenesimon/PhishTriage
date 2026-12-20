@@ -32,6 +32,20 @@ def _ip(host: str) -> bool:
         return False
 
 
+_PATH_DOMAIN = re.compile(r"(?i)^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|gov|edu|co|io|app|info|biz|online|site|"
+                          r"me|us|uk|sg|ke|in|au|ca|de)$")
+
+
+def _domain_in_path(path: str, host_reg: str) -> str:
+    """'/grab.app.com/', '/paypal.com/signin/' or '/paypal.com' -> the domain-like segment; '' for file names
+    ('/report.pdf', '/readme.md': those endings are not in the list) or the link's own domain. First 3 segments."""
+    segments = [s for s in path.split("/")[1:] if s]
+    for seg in segments[:3]:
+        if "." in seg and _PATH_DOMAIN.match(seg) and registrable_domain(seg) != host_reg:
+            return seg[:80]
+    return ""
+
+
 def _anchor_host(text: str) -> str:
     m = ANCHOR_URLISH.match(text.strip())
     return m.group(1).lower() if m else ""
@@ -123,6 +137,13 @@ def analyze_urls(ctx: AnalysisContext) -> list[Finding]:
                                ref, EvidenceStatus.VERIFIED,
                                {"url": u.url[:200], "host": host, "platform": platform,
                                 "link_text": (u.anchor_texts or [""])[0][:80]}, signal_group=grp))
+        disguise = _domain_in_path(parts.path or "", reg)
+        if disguise and (active or "text" in u.sources):
+            out.append(Finding("URL-018", Category.URL, Severity.MEDIUM, "Link path is dressed up as a different domain",
+                               f"The link goes to {host}, but its path starts with '{disguise}', which reads like a web "
+                               "address. Putting a familiar name in the path makes a link look like it belongs to that "
+                               "site when glanced at.", ref, EvidenceStatus.VERIFIED,
+                               {"url": u.url[:200], "host": host, "lookalike": disguise}, signal_group=grp))
         if "html:form" in u.sources:
             out.append(Finding("URL-013", Category.URL, Severity.MEDIUM, "Email contains a form that submits to an external URL",
                                "Forms inside email can collect credentials directly; legitimate services link to a web page instead.",

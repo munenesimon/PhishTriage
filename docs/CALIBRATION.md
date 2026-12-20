@@ -236,3 +236,22 @@ Review of the same hijacked-account lure with live lookups (High 55, capped from
 * **Authentication**: the report now says that even verified SPF/DKIM/DMARC only shows which systems sent the
   message, not that its request or links are legitimate (a hijacked account passes too).
 * Brand list: added youtube.com, x.com, tiktok.com, pinterest.com (footer icons, lookalike checks).
+
+## Round 15: crypto airdrop in a brand's name from a hijacked account (rules 1.6.0-rc6)
+A real sample: "GrabRewards" from a small organisation's Microsoft 365 account (its own confidentiality footer
+names the organisation), "Team Grab" and "Copyright 2024 by Grab SG" in the body, a logo on a chat-app CDN, a
+"Claim $GRAB Tokens" button to `https://<other>.io/grab.app.com/`. Microsoft's own filter rated it SCL 1 (not spam).
+PhishTriage gave Medium 18 (only crypto and urgency wording). Fixes:
+* **SND-013 (medium, 15, sender-anomaly)**: the display name and the message's own sign-off or copyright line
+  ("Team X", "The X Team", "Copyright ... by X") name the same organisation, but the sending domain is unrelated.
+  Two places must agree, so one stray word does not trigger it. Not raised when the sender's domain carries the
+  name, for brand-owned domains, or when SND-011 (logo hotlinked from the brand's own site) already fired: same
+  signal group, never both.
+* **URL-018 (medium, 10, deceptive-payload)**: the link's path starts with something that reads like a domain
+  (`/grab.app.com/`, `/paypal.com/signin`), so the link looks like that site at a glance. File names do not count
+  (`.pdf`, `.md`, `.js` are not on the list of domain endings), nor does the link's own domain.
+* **CNT-007** also covers "airdrop" and "claim ... tokens".
+* **PDF text**: curly quotes, dashes, ellipsis, euro and bullet are printed as they are (they were shown as
+  `<U+2019>`); other scripts and emoji are still written as `<U+XXXX>` so look-alike letters stay visible.
+* Result: High 73 (SND-013, URL-018, CNT-006, CNT-007, CNT-003 and the three correlation findings). Earlier samples,
+  the real newsletter and the corpus are unchanged.
