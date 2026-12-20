@@ -1093,16 +1093,17 @@ def main() -> None:
     want = st.session_state.pop("open_page", None)          # set by History ("Open report") and by tests
     if want in PAGES and nav is not PAGES[want]:
         st.switch_page(PAGES[want])
-    head, toggle = st.columns([5, 1], vertical_alignment="center")
+    head, toggle = st.columns([12, 1], vertical_alignment="center")
     with head:
         st.markdown("<div style='font-size:1.35rem;font-weight:700;margin:-6px 0 0 0'>\U0001f3a3 PhishTriage</div>"
                     "<div style='opacity:0.7;font-size:0.85rem;margin-bottom:8px'>Local-first phishing triage. "
                     "A missing result means unknown, not clean.</div>", unsafe_allow_html=True)   # constants only
     with toggle:
         dark = is_dark()
-        if st.button("Light mode" if dark else "Dark mode", icon=":material/light_mode:" if dark else ":material/dark_mode:",
-                     key="theme_toggle", width="stretch", help="Switch between light and dark colours. Remembered in this browser."):
-            set_theme("Light" if dark else "Dark", st.session_state.get("current"))
+        with st.container(horizontal=True, horizontal_alignment="right"):
+            if st.button(":material/light_mode:" if dark else ":material/dark_mode:", type="tertiary", key="theme_toggle",
+                         help="Switch to light mode" if dark else "Switch to dark mode"):
+                set_theme("Light" if dark else "Dark", st.session_state.get("current"))
     nav.run()
 
 

@@ -42,12 +42,17 @@ def test_dark_mode_button_switches_and_keeps_the_open_report(app_url):  # noqa: 
     url, browser, eml = app_url
     page = browser.new_page(viewport={"width": 1280, "height": 1400})
     _analyse(page, url, eml)
-    page.get_by_role("button", name=re.compile("Dark mode")).click()
-    page.get_by_role("button", name=re.compile("Light mode")).wait_for(timeout=20000)
+    toggle = page.locator(".st-key-theme_toggle button").first
+    assert "dark_mode" in toggle.inner_text()
+    toggle.click()
+    page.wait_for_function("localStorage.getItem('stActiveTheme-/-v2') === '\"Dark\"'", timeout=20000)
+    page.wait_for_timeout(4000)
+    page.locator(".st-key-theme_toggle button").first.wait_for(timeout=20000)
+    assert "light_mode" in page.locator(".st-key-theme_toggle button").first.inner_text()
     stored = page.evaluate("localStorage.getItem('stActiveTheme-/-v2')")
     assert stored == '"Dark"'
     page.get_by_role("tab", name="Findings", exact=True).first.wait_for(timeout=15000)   # report still open
     assert "open=" not in page.url                                                       # address cleaned up
-    page.get_by_role("button", name=re.compile("Light mode")).click()
-    page.get_by_role("button", name=re.compile("Dark mode")).wait_for(timeout=20000)
+    page.locator(".st-key-theme_toggle button").first.click()
+    page.wait_for_function("localStorage.getItem('stActiveTheme-/-v2') === '\"Light\"'", timeout=20000)
     page.close()
