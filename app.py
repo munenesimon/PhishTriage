@@ -19,6 +19,7 @@ import re
 from pathlib import Path
 
 import streamlit as st
+import streamlit.components.v1 as components
 
 from config.logging_setup import setup_logging
 from config.secrets import SecretStore, SecretStoreError
@@ -460,12 +461,27 @@ SEVERITY = {"critical": ("Critical", "red"), "high": ("High", "red"), "medium": 
 SEV_ORDER = ["critical", "high", "medium", "low", "info"]
 
 
+VERDICT_DARK = {"high": ("#fda29b", "#3a1714", "#7a271a"), "medium": ("#fec84b", "#3a2a0b", "#7a4f0a"),
+                "low": ("#6ce9a6", "#0d2e1f", "#05603a"), "inconclusive": ("#d0d5dd", "#1f242b", "#475467")}
+
+
+def is_dark() -> bool:
+    try:
+        return st.context.theme.type == "dark"
+    except Exception:                                    # older Streamlit or no browser context (tests)
+        return False
+
+
 def verdict_card(a: dict) -> None:
     title, advice, fg, bg, border = VERDICT[a["risk_band"]]
+    text = "#344054"
+    if is_dark():
+        fg, bg, border = VERDICT_DARK[a["risk_band"]]
+        text = "#d0d5dd"
     st.markdown(
         f'''<div style="background:{bg};border:1px solid {border};border-left:6px solid {fg};border-radius:10px;
         padding:14px 18px;margin:4px 0 10px 0"><div style="color:{fg};font-size:1.45rem;font-weight:700;
-        line-height:1.2">{html.escape(title)}</div><div style="color:#344054;margin-top:4px">{html.escape(advice)}</div></div>''',
+        line-height:1.2">{html.escape(title)}</div><div style="color:{text};margin-top:4px">{html.escape(advice)}</div></div>''',
         unsafe_allow_html=True)                       # constants only (band styles and advice text)
 
 
@@ -1069,13 +1085,45 @@ def main() -> None:
         "settings": st.Page(_page(page_settings), title="Settings", icon=":material/settings:"),
     })
     nav = st.navigation(list(PAGES.values()), position="top")
+    reopen = st.query_params.get("open")                    # set by the theme switch so the open report survives
+    if reopen:
+        del st.query_params["open"]
+        if REF_RE.fullmatch(reopen):
+            st.session_state["current"] = reopen
     want = st.session_state.pop("open_page", None)          # set by History ("Open report") and by tests
     if want in PAGES and nav is not PAGES[want]:
         st.switch_page(PAGES[want])
-    st.markdown("<div style='font-size:1.35rem;font-weight:700;margin:-6px 0 0 0'>\U0001f3a3 PhishTriage</div>"
-                "<div style='color:#667085;font-size:0.85rem;margin-bottom:8px'>Local-first phishing triage. "
-                "A missing result means unknown, not clean.</div>", unsafe_allow_html=True)   # constants only
+    head, toggle = st.columns([5, 1], vertical_alignment="center")
+    with head:
+        st.markdown("<div style='font-size:1.35rem;font-weight:700;margin:-6px 0 0 0'>\U0001f3a3 PhishTriage</div>"
+                    "<div style='opacity:0.7;font-size:0.85rem;margin-bottom:8px'>Local-first phishing triage. "
+                    "A missing result means unknown, not clean.</div>", unsafe_allow_html=True)   # constants only
+    with toggle:
+        dark = is_dark()
+        if st.button("Light mode" if dark else "Dark mode", icon=":material/light_mode:" if dark else ":material/dark_mode:",
+                     key="theme_toggle", width="stretch", help="Switch between light and dark colours. Remembered in this browser."):
+            set_theme("Light" if dark else "Dark", st.session_state.get("current"))
     nav.run()
+
+
+THEME_PATHS = ("/", "/analyze", "/history", "/ip_locator", "/settings")
+
+
+REF_RE = re.compile(r"PT-\d{8}-[0-9A-F]{6}")
+
+
+def set_theme(name: str, keep_open: str | None = None) -> None:
+    """Streamlit keeps the chosen theme in the browser's localStorage under one key per page path; set it for every
+    page of this app and reload. The script is a constant: only "Light" or "Dark" is ever written."""
+    assert name in ("Light", "Dark")
+    keys = json.dumps([f"stActiveTheme-{p}-v2" for p in THEME_PATHS])
+    if keep_open and REF_RE.fullmatch(keep_open):
+        st.query_params["open"] = keep_open             # the reload keeps the address, so the report reopens
+    components.html(f"""<script>
+      const s = window.parent.localStorage;
+      for (const k of {keys}) s.setItem(k, JSON.stringify("{name}"));
+      setTimeout(() => window.parent.location.reload(), 150);
+    </script>""", height=0)
 
 
 main()

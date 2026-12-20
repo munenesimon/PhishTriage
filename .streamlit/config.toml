@@ -13,8 +13,18 @@ toolbarMode = "minimal"
 
 [theme]
 primaryColor = "#2563eb"
+baseRadius = "medium"
+
+[theme.light]
+primaryColor = "#2563eb"
 backgroundColor = "#ffffff"
 secondaryBackgroundColor = "#f4f6f9"
 textColor = "#1d2939"
 borderColor = "#e4e7ec"
-baseRadius = "medium"
+
+[theme.dark]
+primaryColor = "#60a5fa"
+backgroundColor = "#0f1419"
+secondaryBackgroundColor = "#1a2029"
+textColor = "#e4e7ec"
+borderColor = "#2c3440"

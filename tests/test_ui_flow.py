@@ -36,3 +36,18 @@ def test_history_opens_the_report(app_url):  # noqa: F811
     page.get_by_role("button", name=re.compile("Open report")).click()
     page.get_by_role("tab", name="Findings", exact=True).first.wait_for(timeout=15000)
     page.close()
+
+
+def test_dark_mode_button_switches_and_keeps_the_open_report(app_url):  # noqa: F811
+    url, browser, eml = app_url
+    page = browser.new_page(viewport={"width": 1280, "height": 1400})
+    _analyse(page, url, eml)
+    page.get_by_role("button", name=re.compile("Dark mode")).click()
+    page.get_by_role("button", name=re.compile("Light mode")).wait_for(timeout=20000)
+    stored = page.evaluate("localStorage.getItem('stActiveTheme-/-v2')")
+    assert stored == '"Dark"'
+    page.get_by_role("tab", name="Findings", exact=True).first.wait_for(timeout=15000)   # report still open
+    assert "open=" not in page.url                                                       # address cleaned up
+    page.get_by_role("button", name=re.compile("Light mode")).click()
+    page.get_by_role("button", name=re.compile("Dark mode")).wait_for(timeout=20000)
+    page.close()
