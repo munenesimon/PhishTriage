@@ -335,5 +335,9 @@ Waypoint before: 5/34 Medium, and CNT-010 and CNT-011 on all 34. After: 1/34 Med
 * Measurements: Waypoint 1/34, Mailgun 0/6, EmailOctopus 0/11, Airflow 0/483, Enron 0/350 Medium or High; corpus
   Medium or High 78/287 and 792/1,268.
 
-**Open question (needs a decision)**: should wording alone ever reach Medium? A genuine payment-declined notice and
-its phishing copy read the same; only sender and link evidence separate them.
+**Decision (2026-12-20): wording alone may reach Medium.** A genuine payment-declined notice and its phishing copy
+read the same; only sender and link evidence separate them. Capping wording-only evidence at Low would also miss
+text-only scams (gift-card requests, extortion without links). So such messages stay Medium with low confidence,
+and the report directs the reader to the sender, the links and external intelligence. Note that by design
+intelligence can confirm a rating (a malicious verdict adds risk) but not lower it: a clean or unknown reputation
+never reduces the score, because new phishing domains are usually clean.
