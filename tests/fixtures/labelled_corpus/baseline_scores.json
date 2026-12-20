@@ -13,7 +13,7 @@
   "phish_credential_harvest": 100,
   "phish_credential_forged_auth_pass": 75,
   "phish_bec_payment": 47,
-  "phish_html_attachment_credentials": 51,
+  "phish_html_attachment_credentials": 57,
   "phish_ip_link_brand_name": 56,
   "phish_typosquat_invoice": 69,
   "phish_mfa_fatigue": 64,

@@ -188,3 +188,30 @@ your password" still counts on purpose: phishing uses the same wording, so the s
   being mistaken for the system name, so SPF showed "unavailable". It is now read correctly and stays unverified
   (a header that names no system can never be trusted).
 * *Empty ClamAV table*: with no attachments the PDF and app now say "nothing to scan".
+
+## Round 13: lure from a hijacked company account (rules 1.6.0-rc4)
+A real sample: authenticated mail from a real company's domain (sent through a bulk-mail service), Reply-To a personal
+Hotmail box, "There's a new message for you on your dashboard", a "View Message" button to a page on a free website
+builder. With lookups it was High 55, but only because VirusTotal flagged the builder's domain; **without lookups it
+was Medium 15**, which is too dependent on external services for a local-first tool. Fixes:
+* **SND-012 (high, 22, sender-anomaly)**: replies go to a free webmail address while the sender is an organisation.
+  Raised *instead of* SND-001 (same fact, never both). Webmail-to-webmail is not flagged.
+* **URL-017 (medium, 10, deceptive-payload group)**: a clickable link to a page on a free website builder or host
+  (list in `detection.url.free_hosting_domains`, matched by suffix; images do not count; not when it is the sender's
+  own domain). With a sender anomaly, COR-003 applies.
+* **CNT-013 (low, 6)**: vague "a message/document/voicemail is waiting for you" lures (subject or body).
+* Result without lookups: High 48 (SND-012 22, URL-017 10, COR-003 10, CNT-013 6). Legitimate counterparts stay
+  below High in tests: a club whose Reply-To is its Gmail box, a social network's "You have a new message from Alex"
+  linking to its own site, a bakery's menu on a site builder.
+
+**Lookups were noisy and wasted quota** (20 lookups, VirusTotal allows 4 a minute):
+* The plan no longer sends free webmail domains (`hotmail.com` from the Reply-To) or home-page links of well-known
+  brands (`https://facebook.com/` footer icons). Deeper brand links (a specific post, a form) are still looked up.
+* OTX: one pulse is now `unknown` instead of `suspicious`. A single community report had flagged the sender's own
+  (legitimate, hijacked) domain; a big template-CDN domain with 12 pulses stays `suspicious`, weighted x0.6.
+
+**Stale code in background lookups.** The report mixed new and old code (new PDF text, old summary and VirusTotal
+wording): the app reloads changed modules, but the background lookup thread kept the scoring function it imported at
+start-up. It now looks the function up for every job. Restart the app after an update to be certain.
+
+The corpus phish `phish_html_attachment_credentials` gained CNT-013 ("You have a new voicemail"): +6, baseline updated.

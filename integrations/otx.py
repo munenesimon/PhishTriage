@@ -19,6 +19,9 @@ from integrations.base import (
 )
 
 
+
+MIN_PULSES = 2       # one community pulse often names a big shared service or a victim's own domain
+
 class OTX(Provider):
     name = "otx"
     display_name = "AlienVault OTX"
@@ -75,10 +78,10 @@ class OTX(Provider):
                           for v in validation)
         if whitelisted:
             verdict = "clean"
-        elif count > 0:
+        elif count >= MIN_PULSES:
             verdict = "suspicious"
         else:
-            verdict = "unknown"
+            verdict = "unknown"           # no pulse, or a single community report: too little to rate it
         return Observation(self.name, indicator, indicator_type, verdict, detections=count, confidence=None,
                            checked_at=now_iso(), reference=ref,
                            details={"pulse_count": count, "whitelisted": whitelisted,

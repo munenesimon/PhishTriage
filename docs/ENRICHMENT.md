@@ -9,7 +9,7 @@ Optional. Off by default. The core investigation never depends on them.
 | Domains | the **registrable domain only** (not subdomains, which can carry per-victim identifiers) |
 | Full URLs | **no**, unless you tick "Also send full URLs" (they can contain tokens or personal data). URLScan only ever receives approved URLs |
 | Attachment hashes (SHA-256) | yes. The files themselves are never uploaded, and are not even stored |
-| Message text, recipients, your own domains, private IPs, well-known brand domains | never |
+| Message text, recipients, your own domains, private IPs, well-known brand domains, free webmail domains (gmail.com, hotmail.com...), home-page links of well-known brands (`https://facebook.com/`) | never (a lookup would describe the provider, not this message; deeper brand links such as a specific post or form are still checked) |
 
 Before anything is sent the Enrichment tab lists every item per provider, shows what was skipped and why, and
 requires an explicit confirmation. Lookups are per investigation; nothing runs in the background on its own.
@@ -78,7 +78,8 @@ Settings > Local scanners. Both are off by default and run on this computer only
 ## Provider details checked against official or widely-used documentation
 * **AbuseIPDB:** `GET https://api.abuseipdb.com/api/v2/check`, parameters `ipAddress` and `maxAgeInDays`, `Key` header,
   `data.abuseConfidenceScore`, HTTP 429 with `Retry-After`. The adapter only calls CHECK and never reports an IP.
-* **OTX:** `GET https://otx.alienvault.com/api/v1/indicators/{type}/{indicator}/general`, `X-OTX-API-KEY` header,
+* **OTX:** two or more pulses = `suspicious`; one pulse = `unknown` (a single community report often names a big
+  shared service or a victim's own domain). `GET https://otx.alienvault.com/api/v1/indicators/{type}/{indicator}/general`, `X-OTX-API-KEY` header,
   `pulse_info.count`; types IPv4, IPv6, domain, hostname, url, file.
 * **VirusTotal v3:** `x-apikey` header; `GET /files/{hash}`, `/ip_addresses/{ip}`, `/domains/{domain}`,
   `/urls/{id}` where id is the unpadded URL-safe base64 of the URL; `data.attributes.last_analysis_stats`.

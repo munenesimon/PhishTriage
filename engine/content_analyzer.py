@@ -60,6 +60,13 @@ RULES: list[tuple[str, str, Severity, str, list[str]]] = [
       r"\b(abducted|kidnapped|hostages?)\b[\s\S]{0,120}\b(ransom|pay|payment)\b",      # may span sentences
       r"\bi (have|hacked|recorded|installed)\b[^.\n]{0,80}\b(webcam|camera|your (device|computer|phone))\b",
       r"\bpay\b[^.\n]{0,40}\b(bitcoin|btc)\b[^.\n]{0,40}\b(within|or else|otherwise)\b"]),
+    ("CNT-013", "Vague 'something is waiting for you' lure", Severity.LOW,
+     "The text says a message, document or file is waiting without saying what it is, so the reader has to click to "
+     "find out. Common in phishing; real notification emails usually name the sender or the subject.",
+     [r"\b(new|unread|pending|secure|encrypted|important) (message|document|file|voicemail|fax|notification)s?\b"
+      + r"[^.\n]{0,40}\b(waiting|for you|pending|on your dashboard|in your (portal|inbox|account|dashboard))\b",
+      r"\b(message|document|file|voicemail|fax)s? (is |are )?(waiting|pending) for you\b",
+      r"\byou have (a |\d+ )?(new |unread |pending )(secure )?(message|document|voicemail|fax)s?\b"]),
     ("CNT-007", "Prize, refund or advance-fee language", Severity.LOW,
      "The text promises a prize, inheritance or refund, a common advance-fee or lure pattern.",
      [r"\b(you (have )?won|lottery|inheritance|beneficiary|unclaimed (funds|prize))\b",

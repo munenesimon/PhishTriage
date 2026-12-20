@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import importlib
 import logging
 import threading
 from typing import Any, Callable
@@ -17,7 +18,6 @@ from config.logging_setup import redact
 from config.settings import Settings
 from config.user_config import UserConfig, load_user_config
 from database.repository import Repository
-from engine.enrichment import reassess
 from integrations.base import Provider
 from integrations.manager import EnrichmentManager, EnrichmentPlan
 
@@ -53,7 +53,9 @@ class EnrichmentWorker:
         result = manager.run(plan.items, progress=lambda d, t: self.repo.update_progress(job_id, d, t),
                              cancelled=lambda: self.repo.is_cancel_requested(job_id))
         self.repo.save_observations(inv_id, result.observations)
-        reassess(self.repo, self.settings, inv_id)
+        # Look the function up on every job: the app reloads changed modules, and a thread that imported reassess at
+        # start-up would otherwise keep scoring with the old code until the app is restarted.
+        importlib.import_module("engine.enrichment").reassess(self.repo, self.settings, inv_id)
         ok = sum(1 for o in result.observations if o["verdict"] != "error")
         errors = len(result.observations) - ok
         status = ("cancelled" if result.summary["cancelled"] else "completed" if errors == 0

@@ -68,7 +68,18 @@ def _analyze_message(ctx: AnalysisContext, rec: MessageRecord) -> list[Finding]:
     from_reg = registrable_domain(frm.domain)
 
     reply = _reg(rec.reply_to)
-    if reply and from_reg and from_reg not in reply:
+    webmail = {registrable_domain(d) for d in ctx.det("domain", "free_webmail_domains", [])}
+    if reply and from_reg and from_reg not in reply and (reply & webmail) and from_reg not in webmail:
+        # Stronger form of SND-001, raised INSTEAD of it (same fact, not counted twice): an organisation's mail whose
+        # replies go to a personal webmail box is typical of a hijacked account or business-email compromise.
+        out.append(Finding("SND-012", Category.SENDER, Severity.HIGH, "Replies go to a free webmail address",
+                           f"The message comes from {from_reg}, but replies would go to a personal webmail address "
+                           f"({', '.join(sorted(reply & webmail))}). Organisations rarely ask for replies to a free mailbox; "
+                           "this is typical of a hijacked account or business-email compromise.",
+                           f"header:Reply-To{at}", EvidenceStatus.VERIFIED,
+                           {"from_domain": from_reg, "reply_to_domains": sorted(reply)},
+                           signal_group=f"sender-reply{at}"))
+    elif reply and from_reg and from_reg not in reply:
         out.append(Finding("SND-001", Category.SENDER, Severity.MEDIUM, "Reply-To domain differs from From domain",
                            "Replies would go to a different organisation than the visible sender. This is a common "
                            "business-email-compromise and credential-phishing pattern, though some legitimate services "

@@ -1,5 +1,5 @@
 {
-  "version": "1.6.0-rc3",
+  "version": "1.6.0-rc4",
   "status": "calibrated against tests/fixtures/labelled_corpus (see docs/CALIBRATION.md); re-run tools/corpus_eval after any change",
   "detection": {
     "domain": {
@@ -11,10 +11,20 @@
       "brand_owned_domains": ["onmicrosoft.com", "sharepoint.com", "office.net", "googlemail.com",
                               "googleusercontent.com", "paypalobjects.com", "amazonses.com", "licdn.com", "fbcdn.net"],
       "free_tenant_domains": ["onmicrosoft.com", "firebaseapp.com", "web.app", "appspot.com", "herokuapp.com",
-                              "netlify.app", "vercel.app", "pages.dev", "glitch.me", "onrender.com", "azurewebsites.net"]
+                              "netlify.app", "vercel.app", "pages.dev", "glitch.me", "onrender.com", "azurewebsites.net"],
+      "free_webmail_domains": ["gmail.com", "googlemail.com", "hotmail.com", "outlook.com", "live.com", "msn.com",
+                               "yahoo.com", "ymail.com", "aol.com", "icloud.com", "me.com", "proton.me", "protonmail.com",
+                               "gmx.com", "gmx.net", "mail.com", "yandex.com", "yandex.ru", "mail.ru", "zoho.com",
+                               "tutanota.com", "hotmail.co.uk", "yahoo.co.uk", "outlook.co.uk"]
     },
     "url": {
       "max_percent_encoded_ratio": 0.25,
+      "free_hosting_domains": ["unicornplatform.page", "weebly.com", "wixsite.com", "webflow.io", "godaddysites.com",
+                               "square.site", "carrd.co", "notion.site", "canva.site", "github.io", "gitlab.io",
+                               "pages.dev", "netlify.app", "vercel.app", "web.app", "firebaseapp.com", "glitch.me",
+                               "onrender.com", "repl.co", "herokuapp.com", "blogspot.com", "jimdosite.com",
+                               "mystrikingly.com", "framer.website", "webnode.page", "tilda.ws", "yolasite.com",
+                               "000webhostapp.com", "r2.dev", "workers.dev", "azurewebsites.net", "ukit.me"],
       "min_length_for_encoding_check": 40
     },
     "content": {
@@ -176,6 +186,9 @@
     "SND-009": 20,
     "SND-010": 5,
     "SND-011": 18,
+    "SND-012": 22,
+    "URL-017": 10,
+    "CNT-013": 6,
     "URL-016": 0,
     "AV-001": 35,
     "YAR-001": {
@@ -235,6 +248,7 @@
         "SND-003",
         "SND-004",
         "SND-011",
+        "SND-012",
         "LKD-002",
         "LKD-003",
         "LKD-004"
@@ -243,6 +257,7 @@
         "URL-001",
         "URL-002",
         "URL-004",
+        "URL-017",
         "ATT-001",
         "ATT-008",
         "ATT-100",

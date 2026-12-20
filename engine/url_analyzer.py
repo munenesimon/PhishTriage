@@ -42,6 +42,7 @@ def analyze_urls(ctx: AnalysisContext) -> list[Finding]:
     top = ctx.parsed.top
     sender_regs = {registrable_domain(a.domain) for g in (top.from_, top.reply_to, top.return_path) for a in g if a.domain}
     watch_regs = {w.domain for w in ctx.watch}
+    hosting = [d.lower() for d in ctx.det("url", "free_hosting_domains", [])]
     remote_refs: list[str] = []
 
     for u in ctx.parsed.urls:
@@ -113,6 +114,15 @@ def analyze_urls(ctx: AnalysisContext) -> list[Finding]:
             out.append(Finding("URL-011", Category.URL, Severity.LOW, "Sign-in style link on a domain unrelated to the sender",
                                "The link path or host suggests an account or sign-in page on a domain that is not the sender's.",
                                ref, EvidenceStatus.VERIFIED, {"url": u.url[:200], "domain": reg}, signal_group=grp))
+        platform = next((p for p in hosting if host and (host == p or host.endswith("." + p))), None)
+        if platform and (active or "text" in u.sources) and reg not in sender_regs:
+            out.append(Finding("URL-017", Category.URL, Severity.MEDIUM, "Link goes to a free website-builder or hosting page",
+                               f"{host} is a page on {platform}, where anyone can publish a site in minutes. Phishing "
+                               "pages are often hosted this way because they cost nothing and take the platform's good "
+                               "reputation; small organisations use such sites legitimately too.",
+                               ref, EvidenceStatus.VERIFIED,
+                               {"url": u.url[:200], "host": host, "platform": platform,
+                                "link_text": (u.anchor_texts or [""])[0][:80]}, signal_group=grp))
         if "html:form" in u.sources:
             out.append(Finding("URL-013", Category.URL, Severity.MEDIUM, "Email contains a form that submits to an external URL",
                                "Forms inside email can collect credentials directly; legitimate services link to a web page instead.",

@@ -12,12 +12,14 @@ from __future__ import annotations
 import ipaddress
 import logging
 from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 from typing import Any, Callable
 
 from config.logging_setup import redact
 from config.user_config import UserConfig
 from database.repository import Repository
 from engine.defang import defang
+from engine.context import load_rules
 from engine.domains import registrable_domain
 from engine.watchlist import build_watchlist
 from integrations.base import (
@@ -72,6 +74,7 @@ def build_plan(report: dict[str, Any], user: UserConfig, providers: dict[str, Pr
     top = msg["messages"][0]
     own = {registrable_domain(d) for d in user.own_domains}
     brands = {w.domain for w in build_watchlist(user) if w.kind == "brand"}
+    webmail = {registrable_domain(d) for d in load_rules().get("detection", {}).get("domain", {}).get("free_webmail_domains", [])}
     candidates: list[tuple[str, str]] = []
     seen: set[tuple[str, str]] = set()
 
@@ -106,11 +109,17 @@ def build_plan(report: dict[str, Any], user: UserConfig, providers: dict[str, Pr
             skip("domain", reg, "your own domain (never sent)")
         elif reg in brands:
             skip("domain", reg, "well-known brand domain (a lookup would not help)")
+        elif reg in webmail:
+            skip("domain", reg, "free webmail provider (a lookup describes the provider, not this sender)")
         else:
             add("domain", reg)
 
     for u in msg["urls"]:
         if u["scheme"] not in ("http", "https"):
+            continue
+        if registrable_domain(u["host"] or "") in brands and urlsplit(u["url"]).path in ("", "/") \
+                and not urlsplit(u["url"]).query:
+            skip("url", u["defanged"], "home page of a well-known brand (a social or footer link; a lookup would not help)")
             continue
         if send_urls:
             add("url", u["url"])
