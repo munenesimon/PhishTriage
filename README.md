@@ -29,14 +29,19 @@ All screenshots show a made-up phishing email (`example` domains only, no real m
 instruction in white text and carries JavaScript; its spreadsheet hides base64 text in a white-font cell. Nothing in
 either file is run, rendered or fetched, and every indicator is shown defanged.
 
+**The answer first**: risk, plain advice, score, confidence and whether lookups ran, then the main reasons, what to do
+now, and every finding sorted by severity.
+
+![Report](docs/images/02-report.png)
+
 | | |
 |---|---|
-| **Assessment**: risk and confidence are separate, with the score and any cap explained | **Findings**: every rule, its evidence status and the full rationale |
-| ![Assessment](docs/images/02-assessment.png) | ![Findings](docs/images/03-findings.png) |
-| **Attachments**: static inspection of a PDF and a workbook, hidden text and decoded payloads | **Indicators**: defanged URLs, domains and addresses |
-| ![Attachments](docs/images/04-attachments.png) | ![Indicators](docs/images/05-indicators.png) |
-| **Authentication**: which headers are trusted and why | **IP Locator**: offline, with optional GeoLite2 data |
-| ![Authentication](docs/images/06-authentication.png) | ![IP Locator](docs/images/07-ip-locator.png) |
+| **Score details**: every point traced to a finding, with caps and the confidence reasoning | **Links & files**: defanged links, domains, IPs and relays, and static inspection of attachments |
+| ![Score details](docs/images/03-score-details.png) | ![Links and files](docs/images/04-links-files.png) |
+| **Message**: headers and sender authentication, with what is and is not trusted | **History**: past investigations, searchable, opened in one click |
+| ![Message](docs/images/05-message.png) | ![History](docs/images/06-history.png) |
+| **Check a suspicious email**: upload or paste the original, with help on getting it | **Dark mode**: one click in the corner, remembered per browser |
+| ![Upload](docs/images/01-upload.png) | ![Dark mode](docs/images/07-dark-mode.png) |
 
 ## Run
 
