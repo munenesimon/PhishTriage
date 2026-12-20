@@ -22,6 +22,16 @@ requires an explicit confirmation. Lookups are per investigation; nothing runs i
   lowers it.
 * **Provider confidence is shown only when the provider supplies one** (AbuseIPDB's abuse score). Counts are never
   turned into invented percentages.
+* **Context (role):** every link and provider result says where the indicator appears in this message: the link the
+  reader is asked to follow, the sender or reply-to address, an attachment, an icon or brand home-page link, an email
+  address, or an image or other resource only. Provider findings are weighted by it: full weight for links to follow,
+  senders, reply-to, attachments and relay IPs; x0.5 for icon/home-page links and email addresses; x0.25 for domains
+  that only serve images or resources (a suspicious rating for the service hosting a logo is a lead, not evidence
+  about this message). Indicators found only inside attachments count in full.
+* **One site, one signal:** results for a domain and for URLs on that registrable domain share one signal group,
+  so a domain verdict and a URL verdict about the same place count once in full and then x0.25.
+* **Caps are shown per row:** when the provider category (40) or the total is capped, the reduction is shared out
+  over the rows it cuts, in proportion; each row shows "counted" and "after caps", and the rows add up to the score.
 * **Scoring:** each indicator counts once, plus a small bonus when providers agree (not summed); providers are
   weighted by quality (OTX pulses are community reports, so they weigh less); disagreements are kept side by side and
   lower confidence.

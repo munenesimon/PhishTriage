@@ -138,7 +138,8 @@ def _confidence(parsed: ParsedMessage, findings: list[Finding], scored: dict[str
         reasons.append("+1: at least one authentication result is verified (trusted receiver or local DKIM)")
     else:
         reasons.append("0: no verified authentication evidence")
-    unverified = [f for f in findings if f.evidence_status == EvidenceStatus.UNVERIFIED]
+    unverified = [f for f in findings if f.evidence_status == EvidenceStatus.UNVERIFIED
+                  and not f.evidence.get("context_only")]           # e.g. a filter's verdict, shown but never weighed
     counted = {c.get("rule_id") for c in contribs if c["counted_points"] > 0}
     serious = sorted({f.rule_id for f in unverified if f.severity == Severity.HIGH and f.rule_id in counted})
     if serious:

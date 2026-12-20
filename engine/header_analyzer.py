@@ -38,8 +38,52 @@ def _tenant_findings(ctx: AnalysisContext) -> list[Finding]:
     return []
 
 
+def filter_verdicts(headers: list[tuple[str, str]]) -> list[str]:
+    """Spam-filter verdicts that receiving systems write into headers (Microsoft 365, SpamAssassin). Plain-language
+    lines; empty when there are none. These are untrusted: a sender can write the same headers."""
+    h = {}
+    for n, v in headers:
+        h.setdefault(n.lower(), " ".join(str(v).split()))
+    out = []
+    scl = re.search(r"-?\d+", h.get("x-ms-exchange-organization-scl", ""))
+    if scl:
+        n = int(scl.group(0))
+        meaning = ("skipped filtering (trusted sender)" if n == -1 else "not spam" if n <= 1 else
+                   "spam" if n in (5, 6) else "high-confidence spam" if n >= 7 else "unsure")
+        out.append(f"Microsoft spam confidence level (SCL) {n}: {meaning}")
+    delivery = h.get("x-microsoft-antispam-mailbox-delivery", "")
+    if re.search(r"(?i)\bdest:J\b|RF:JunkEmail", delivery):
+        out.append("Microsoft delivered it to the Junk Email folder")
+    report = h.get("x-forefront-antispam-report", "")
+    cat = re.search(r"(?i)\bCAT:([A-Z]+)", report)
+    if cat and cat.group(1).upper() not in ("NONE",):
+        names = {"PHSH": "phishing", "HPHSH": "high-confidence phishing", "SPM": "spam", "HSPM": "high-confidence spam",
+                 "MALW": "malware", "BULK": "bulk mail", "SPOOF": "spoofing", "DIMP": "domain impersonation",
+                 "UIMP": "user impersonation", "GIMP": "mailbox-intelligence impersonation"}
+        out.append(f"Microsoft filter category: {names.get(cat.group(1).upper(), cat.group(1))}")
+    bcl = re.search(r"\bBCL:(\d+)", h.get("x-microsoft-antispam", ""))
+    if bcl and int(bcl.group(1)) >= 4:
+        out.append(f"Microsoft bulk complaint level (BCL) {bcl.group(1)}")
+    if h.get("x-spam-flag", "").upper().startswith("YES") or h.get("x-spam-status", "").lower().startswith("yes"):
+        score = re.search(r"score=(-?[\d.]+)", h.get("x-spam-status", ""))
+        out.append("A SpamAssassin-style filter marked it as spam" + (f" (score {score.group(1)})" if score else ""))
+    return out
+
+
+def _filter_findings(ctx: AnalysisContext) -> list[Finding]:
+    lines = filter_verdicts(list(ctx.parsed.top.headers))
+    if not lines:
+        return []
+    return [Finding("FLT-001", Category.PARSING, Severity.INFO, "A receiving mail filter's own verdict is in the headers",
+                    "; ".join(lines) + ". Shown for context only and never scored: these headers are written by the "
+                    "receiving system but cannot be checked here, and a sender can add look-alike headers. A filter's "
+                    "verdict is an opinion, not proof either way.",
+                    "headers", EvidenceStatus.UNVERIFIED, {"verdicts": lines, "context_only": True},
+                    signal_group="filter-verdict")]
+
+
 def analyze_headers(ctx: AnalysisContext) -> list[Finding]:
-    out: list[Finding] = _relay_findings(ctx) + _tenant_findings(ctx)
+    out: list[Finding] = _relay_findings(ctx) + _tenant_findings(ctx) + _filter_findings(ctx)
     for rec in ctx.parsed.messages:
         out.extend(_analyze_message(ctx, rec))
     return out

@@ -215,3 +215,24 @@ wording): the app reloads changed modules, but the background lookup thread kept
 start-up. It now looks the function up for every job. Restart the app after an update to be certain.
 
 The corpus phish `phish_html_attachment_credentials` gained CNT-013 ("You have a new voicemail"): +6, baseline updated.
+
+## Round 14: reputation in context, auditable scoring (rules 1.6.0-rc5)
+Review of the same hijacked-account lure with live lookups (High 55, capped from 62):
+* **Domain and URL of the same site were counted twice in full** (VirusTotal: unicornplatform.page malicious +25,
+  the page URL suspicious +10). Provider results are now grouped by site (registrable domain): the second counts
+  x0.25 (+2.5).
+* **Reputation without context**: OTX "suspicious" for the template CDN serving the images counted like a verdict on
+  the link. Results are now weighted by the indicator's role in the message (images/resources x0.25, icon or
+  brand home-page links and email addresses x0.5, everything the reader is asked to act on x1). The role is shown in
+  every provider finding, in the contributions table and in a new "Role in the message" column for links, which are
+  sorted with the link the reader is asked to follow first. (The sender's own domain with a single OTX pulse is now
+  `unknown`, round 13.)
+* **The provider cap was hard to audit**: "provider capped at 40 (was 47)" did not say which rows lost what. Caps
+  are now shared over the rows they cut, each row shows counted and after-caps points with "cap -x", and the rows
+  add up to the score. Rows also name their finding, and URL rows show the URL, not only "url:1".
+* **Spam-filter headers were not read**: `X-MS-Exchange-Organization-SCL: 5` and the Junk-folder delivery. New
+  FLT-001 (info, 0 points, context only) lists Microsoft SCL/BCL/category and SpamAssassin verdicts; also shown as
+  "Receiving filter (untrusted)" in the metadata. It never changes the score or the confidence.
+* **Authentication**: the report now says that even verified SPF/DKIM/DMARC only shows which systems sent the
+  message, not that its request or links are legitimate (a hijacked account passes too).
+* Brand list: added youtube.com, x.com, tiktok.com, pinterest.com (footer icons, lookalike checks).

@@ -19,9 +19,12 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from config.user_config import UserConfig
 from engine.defang import defang, defang_text
+from engine.indicator_roles import ORDER, url_class, url_label
 from engine.ip_intelligence import geo_text, row_network, row_place
 from engine.risk_scoring import score_text
+from engine.watchlist import build_watchlist
 from integrations.findings import detection_text, freshness_summary, lookup_status_text, result_age
 
 BAND_COLOURS = {"low": "#2e7d32", "medium": "#ef6c00", "high": "#c62828", "inconclusive": "#546e7a"}
@@ -109,10 +112,19 @@ def build_pdf(report: dict[str, Any], path: Path, *, raw_indicators: bool = Fals
         story += [Paragraph(safe(r), st["bullet"], bulletText="-") for r in a.get("confidence_reasons", [])]
         if a.get("contributions"):
             story.append(Paragraph("Score contributions", st["h2"]))
-            rows = [_hdr(["Rule", "Evidence", "Weight", "Counted", "Note"], st)]
+            titles = {(f["rule_id"], f["evidence_ref"]): f["title"] for f in report.get("findings", [])}
+            url_by_ref = {x["ref"]: x["url"] for x in msg["urls"]}
+            rows = [_hdr(["Rule", "Finding and evidence", "Weight", "Counted", "After caps", "How it was counted"], st)]
             for c in a["contributions"][:40]:
-                rows.append([safe(c["rule_id"]), safe(c["evidence_ref"]), f"{c['weight']:g}", f"{c['counted_points']:g}", safe(c.get("note", ""))])
-            story.append(_table(rows, [20 * mm, 38 * mm, 15 * mm, 17 * mm, W - 90 * mm], st))
+                rows.append([safe(c["rule_id"]),
+                             safe(titles.get((c["rule_id"], c["evidence_ref"]), ""), 120) + "<br/>" + ind(c["evidence_ref"])
+                             + (" " + ind(url_by_ref[c["evidence_ref"]]) if c["evidence_ref"] in url_by_ref else ""),
+                             f"{c['weight']:g}", f"{c['counted_points']:g}", f"{c.get('after_caps', c['counted_points']):g}",
+                             safe(c.get("note", "")) or "-"])
+            story.append(_table(rows, [16 * mm, 55 * mm, 13 * mm, 14 * mm, 17 * mm, W - 115 * mm], st))
+            story.append(Paragraph("'After caps' is what each row finally adds; the rows add up to the score. Rows that "
+                                   "share a signal group (for example, results for the same site) count once in full "
+                                   "and then x0.25.", st["small"]))
             for line in a.get("caps_applied", []):
                 story.append(Paragraph("Cap applied: " + safe(line), st["small"]))
         story.append(Paragraph("Recommended actions", st["h2"]))
@@ -145,7 +157,7 @@ def build_pdf(report: dict[str, Any], path: Path, *, raw_indicators: bool = Fals
                      safe(dl.get("note") or "verified locally")])
     story.append(_table(rows, [28 * mm, 28 * mm, 45 * mm, W - 101 * mm], st))
     story.append(Paragraph("Only results tied to a trusted receiving system, or verified locally, are 'verified'. "
-                           "Anything else is unverified and is not scored.", st["small"]))
+                           "Anything else is unverified and is not scored. " + "Even when verified, a pass only shows which systems sent the message and that the domain allowed them; it says nothing about whether the request or the links are legitimate (a hijacked account passes too).", st["small"]))
     if dl and dl.get("dns_queries"):
         story.append(Paragraph("DNS names queried for local DKIM verification: " + safe(", ".join(dl["dns_queries"])), st["small"]))
 
@@ -156,16 +168,22 @@ def build_pdf(report: dict[str, Any], path: Path, *, raw_indicators: bool = Fals
     rows = [[Paragraph(f"<b>{k}</b>", st["cell"]), Paragraph(v, st["cell"])] for k, v in [
         ("Subject", safe(top["subject"]) or "-"), ("Date", safe(top["date"]) or "-"), ("Message-ID", safe(top["message_id"]) or "-"),
         ("From", addrs("from")), ("Reply-To", addrs("reply_to")), ("Return-Path", addrs("return_path")), ("To", addrs("to")),
-        ("Received hops", str(len(top["received"]))), ("Nested messages", str(len(msg["messages"]) - 1))]]
+        ("Received hops", str(len(top["received"]))), ("Nested messages", str(len(msg["messages"]) - 1)),
+        ("Receiving filter (untrusted)", "; ".join(next((f["evidence"].get("verdicts", []) for f in report.get("findings", [])
+                                                          if f["rule_id"] == "FLT-001"), [])) or "-")]]
     story.append(_table(rows, [30 * mm, W - 30 * mm], st, header=False))
 
     # --- indicators
     story.append(Paragraph("Extracted indicators", st["h2"]))
     if msg["urls"]:
-        rows = [_hdr(["Ref", "URL", "Found in", "Link text"], st)]
-        for u in msg["urls"][:200]:
-            rows.append([safe(u["ref"]), ind(u["url"]), safe(", ".join(u["sources"])), safe(" | ".join(u["anchor_texts"]), 120)])
-        story.append(_table(rows, [15 * mm, W - 85 * mm, 30 * mm, 40 * mm], st))
+        brands = {w.domain for w in build_watchlist(UserConfig()) if w.kind == "brand"}
+        rows = [_hdr(["Ref", "URL", "Role in the message", "Found in", "Link text"], st)]
+        for u in sorted(msg["urls"][:200], key=lambda u: ORDER.index(url_class(u, brands))):
+            rows.append([safe(u["ref"]), ind(u["url"]), safe(url_label(u, brands), 100), safe(", ".join(u["sources"])),
+                         safe(" | ".join(u["anchor_texts"]), 120)])
+        story.append(_table(rows, [13 * mm, W - 113 * mm, 36 * mm, 28 * mm, 36 * mm], st))
+        story.append(Paragraph("Sorted by role: links the reader is asked to follow first, then icons, email addresses "
+                               "and images.", st["small"]))
     else:
         story.append(Paragraph("No URLs.", st["small"]))
     story.append(Spacer(1, 4))

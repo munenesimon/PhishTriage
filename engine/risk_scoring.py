@@ -39,6 +39,10 @@ def finding_points(rules: dict[str, Any], f: Finding) -> tuple[float, float, str
         q = s.get("provider_quality", {}).get(provider, 1.0)
         mult *= q
         notes.append(f"source quality {provider} x{q}")
+    factor = f.evidence.get("role_factor")
+    if isinstance(factor, (int, float)):
+        mult *= factor
+        notes.append(f"in this message: {f.evidence.get('role', '?')} x{factor:g}")
     if f.evidence.get("stale"):
         mult *= s.get("stale_multiplier", 0.5)
         notes.append(f"stale result x{s.get('stale_multiplier', 0.5)}")
@@ -73,18 +77,30 @@ def score(findings: Iterable[Finding], rules: dict[str, Any]) -> dict[str, Any]:
     caps = s["category_caps"]
     caps_applied: list[str] = []
     cat_scores: dict[str, dict[str, float]] = {}
+    cat_factor: dict[str, float] = {}
     total = 0.0
     uncapped = sum(cat_raw.values())          # before category and total caps, so saturation is never hidden
     for cat, raw in cat_raw.items():
         cap = caps.get(cat, 100)
         capped = min(raw, cap)
+        cat_factor[cat] = capped / raw if raw > 0 else 1.0
         if raw > cap:
-            caps_applied.append(f"{cat} capped at {cap} (was {round(raw, 1)})")
+            caps_applied.append(f"{cat} capped at {cap} (was {round(raw, 1)}): each {cat} row x{capped / raw:.2f}")
         cat_scores[cat] = {"raw": round(raw, 2), "capped": round(capped, 2)}
         total += capped
+    total_factor = 1.0
     if total > s["total_cap"]:
-        caps_applied.append(f"total capped at {s['total_cap']} (was {round(total, 1)})")
+        total_factor = s["total_cap"] / total
+        caps_applied.append(f"total capped at {s['total_cap']} (was {round(total, 1)}): every row x{total_factor:.2f}")
         total = s["total_cap"]
+    # Caps are shared out over the rows they cut, in proportion, so each row shows what it finally adds and the rows
+    # add up to the score. 'counted_points' stays the value before caps (used for confidence and the summary).
+    for c in contributions:
+        f = cat_factor.get(c["category"], 1.0) * total_factor
+        c["after_caps"] = round(c["counted_points"] * f, 2)
+        if f < 0.9999 and c["counted_points"] > 0:
+            c["note"] = (c["note"] + "; " if c["note"] else "") + \
+                f"cap -{round(c['counted_points'] - c['after_caps'], 2):g}"
     contributions.sort(key=lambda c: c["counted_points"], reverse=True)
     return {"score": int(round(total)), "uncapped_score": round(uncapped, 1), "category_scores": cat_scores,
             "contributions": contributions, "caps_applied": caps_applied}

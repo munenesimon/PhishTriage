@@ -9,7 +9,8 @@ from engine.domains import registrable_domain, split_domain
 DEFAULT_BRAND_DOMAINS = [
     "microsoft.com", "office.com", "office365.com", "outlook.com", "live.com", "microsoftonline.com",
     "google.com", "gmail.com", "apple.com", "icloud.com", "paypal.com", "amazon.com", "netflix.com",
-    "facebook.com", "instagram.com", "whatsapp.com", "linkedin.com", "twitter.com", "dropbox.com",
+    "facebook.com", "instagram.com", "whatsapp.com", "linkedin.com", "twitter.com", "x.com", "youtube.com",
+    "tiktok.com", "pinterest.com", "dropbox.com",
     "docusign.com", "adobe.com", "zoom.us", "slack.com", "github.com", "dhl.com", "fedex.com", "ups.com",
     "usps.com", "wellsfargo.com", "chase.com", "bankofamerica.com", "citibank.com", "hsbc.com",
     "barclays.co.uk", "standardchartered.com", "safaricom.co.ke", "kcbgroup.com", "equitybank.co.ke",

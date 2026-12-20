@@ -9,7 +9,10 @@ from config.settings import Settings
 from database.repository import Repository
 from engine.context import load_rules
 from engine.correlation import assess
+from config.user_config import load_user_config
 from engine.findings import Finding
+from engine.indicator_roles import indicator_classes
+from engine.watchlist import build_watchlist
 from integrations.findings import observations_to_findings
 from reports.report_generator import write_json_report
 
@@ -31,7 +34,9 @@ def reassess(repo: Repository, settings: Settings, investigation_id: int, rules:
     rules = rules or load_rules()
     observations = repo.get_observations(investigation_id)
     local = [Finding.from_dict(f) for f in report["findings"] if not f["rule_id"].startswith(("TI-", "COR-"))]
-    assessment, findings = assess(facts_from_report(report), local + observations_to_findings(observations), rules,
+    brands = {w.domain for w in build_watchlist(load_user_config(settings.data_dir)) if w.kind == "brand"}
+    roles = indicator_classes(report, brands)
+    assessment, findings = assess(facts_from_report(report), local + observations_to_findings(observations, roles), rules,
                                   report.get("authentication"), observations)
     report["findings"] = [f.to_dict() for f in findings]
     report["assessment"] = assessment

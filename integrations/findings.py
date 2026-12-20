@@ -7,8 +7,11 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Any, Iterable
+from urllib.parse import urlsplit
 
+from engine.domains import registrable_domain
 from engine.findings import Category, EvidenceStatus, Finding, Severity
+from engine.indicator_roles import role_of
 
 def _parse_time(value: str | None) -> datetime | None:
     try:
@@ -99,7 +102,23 @@ def provider_matrix(observations: Iterable[dict[str, Any]]) -> tuple[list[str], 
     return order, list(rows.values())
 
 
-def observations_to_findings(observations: Iterable[dict[str, Any]]) -> list[Finding]:
+def site_of(itype: str, indicator: str) -> str:
+    """Domains and URLs on the same registrable domain are one site: their provider results share a signal group,
+    so a domain verdict and a URL verdict about the same place are not counted twice in full."""
+    if itype == "url":
+        try:
+            host = urlsplit(indicator).hostname or ""
+        except ValueError:
+            host = ""
+        return f"site:{registrable_domain(host) or indicator}"
+    if itype == "domain":
+        return f"site:{registrable_domain(indicator) or indicator}"
+    return f"{itype}:{indicator}"
+
+
+def observations_to_findings(observations: Iterable[dict[str, Any]],
+                             roles: dict[tuple[str, str], str] | None = None) -> list[Finding]:
+    """roles: indicator_roles.indicator_classes(report); without it every result counts as 'found in the message'."""
     out = []
     for o in observations:
         if o["verdict"] not in ("malicious", "suspicious"):
@@ -115,12 +134,15 @@ def observations_to_findings(observations: Iterable[dict[str, Any]]) -> list[Fin
             bits.append(f"{o['detections']} report(s)/detection(s)")
         evidence = {k: o.get(k) for k in ("provider", "indicator", "indicator_type", "verdict", "detections", "confidence",
                                           "checked_at", "cache_status", "reference")}
+        role_cls, role_label, factor = role_of(roles or {}, o["indicator_type"], o["indicator"])
+        evidence.update(role=role_label, role_class=role_cls, role_factor=factor)
         out.append(Finding(
             "TI-001" if o["verdict"] == "malicious" else "TI-002", Category.PROVIDER,
             Severity.HIGH if o["verdict"] == "malicious" else Severity.MEDIUM,
             f"{name} rates this {o['indicator_type'].replace('_', ' ')} as {o['verdict']}",
             f"{name} returned a '{o['verdict']}' verdict ({'; '.join(bits) or 'no detail supplied'}), checked at "
-            f"{o['checked_at'][:19]} UTC ({o.get('cache_status', 'live')}). Provider results can be wrong or out of date.",
+            f"{o['checked_at'][:19]} UTC ({o.get('cache_status', 'live')}). In this message it is: {role_label}. "
+            "Provider results can be wrong or out of date.",
             f"{o['indicator_type']}:{o['indicator']}"[:100], EvidenceStatus.VERIFIED, evidence,
-            signal_group=f"ti:{o['indicator_type']}:{o['indicator']}"))
+            signal_group=f"ti:{site_of(o['indicator_type'], o['indicator'])}"))
     return out

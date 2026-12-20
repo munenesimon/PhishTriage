@@ -27,10 +27,12 @@ from database.repository import Repository, RestoreError
 from engine.defang import defang, defang_text, md_escape
 from engine.dkim_check import dkim_available
 from engine.ip_intelligence import GeoIP, clean_path, geo_text, locate_all, row_network, row_place
+from engine.indicator_roles import ORDER, url_class, url_label
 from engine.ingest import UPLOAD_TYPES
 from engine.pipeline import BatchResult, IngestError, analyze_eml, analyze_paste, analyze_upload
 from engine.risk_scoring import score_text
 from engine.scanners import ClamAV, ScannerError, load_yara_rules
+from engine.watchlist import build_watchlist
 from integrations.findings import NAMES, freshness_summary, provider_matrix, result_age
 from integrations.base import ProviderError
 from integrations.manager import build_plan
@@ -151,9 +153,15 @@ def render_assessment(report: dict) -> None:
     for r in a["confidence_reasons"]:
         st.text(f"- {r}")
     st.caption("Score contributions (every point is traceable to a finding)")
-    show_table([{"rule": c["rule_id"], "evidence": c["evidence_ref"], "weight": c["weight"],
-                   "counted": c["counted_points"], "note": c["note"]} for c in a["contributions"]],
-                 hide_index=True, width="stretch")
+    titles = {(f["rule_id"], f["evidence_ref"]): f["title"] for f in report.get("findings", [])}
+    url_by_ref = {x["ref"]: x["url"] for x in report["message"]["urls"]}
+    show_table([{"rule": c["rule_id"], "finding": titles.get((c["rule_id"], c["evidence_ref"]), ""),
+                 "evidence": defang(c["evidence_ref"] + (" " + url_by_ref[c["evidence_ref"]]
+                                                         if c["evidence_ref"] in url_by_ref else "")), "weight": c["weight"], "counted": c["counted_points"],
+                 "after caps": c.get("after_caps", c["counted_points"]), "how it was counted": c["note"] or "-"}
+                for c in a["contributions"]])
+    st.caption("'after caps' is what each row finally adds; the rows add up to the score. Rows that share a signal "
+               "group (for example, results for the same site) count once in full and then x0.25.")
     for line in a["caps_applied"]:
         st.text(f"Cap applied: {line}")
     st.caption("Recommended actions")
@@ -164,7 +172,7 @@ def render_assessment(report: dict) -> None:
 def render_authentication(report: dict) -> None:
     auth = report.get("authentication") or {}
     st.caption("Only results tied to a trusted receiving system, or verified locally, count as verified. "
-               "Everything else is unverified and is not scored.")
+               "Everything else is unverified and is not scored. " + "Even when verified, a pass only shows which systems sent the message and that the domain allowed them; it says nothing about whether the request or the links are legitimate (a hijacked account passes too).")
     show_table([{"check": m.upper(), "status": auth.get(m, {}).get("status", "unavailable"),
                    "result": auth.get(m, {}).get("result") or "-", "source": auth.get(m, {}).get("source") or "-"}
                   for m in ("spf", "dkim", "dmarc")], hide_index=True, width="stretch")
@@ -531,9 +539,11 @@ def render_report(report: dict, settings: Settings, repo: Repository) -> None:
             st.text(f"Parsing note: {w}")
     with tabs[5]:
         st.caption("Indicators are defanged. Nothing is opened or fetched.")
-        show_table([{"ref": u["ref"], "url (defanged)": u["defanged"], "sources": ", ".join(u["sources"]),
-                       "link text": " | ".join(u["anchor_texts"]), "seen": u["count"]} for u in msg["urls"]],
-                     hide_index=True, width="stretch")
+        brands = {w.domain for w in build_watchlist(load_user_config(settings.data_dir)) if w.kind == "brand"}
+        show_table([{"ref": u["ref"], "url (defanged)": u["defanged"], "role": url_label(u, brands),
+                     "sources": ", ".join(u["sources"]), "link text": " | ".join(u["anchor_texts"]), "seen": u["count"]}
+                    for u in sorted(msg["urls"], key=lambda u: ORDER.index(url_class(u, brands)))])
+        st.caption("Sorted by role: links the reader is asked to follow first, then icons, email addresses and images.")
         st.caption("Domains")
         show_table([{"domain (defanged)": d} for d in msg["domains_defanged"]], hide_index=True, width="stretch")
         render_ip_table(report, settings)
