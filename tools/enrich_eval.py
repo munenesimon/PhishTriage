@@ -1,6 +1,12 @@
 """Measure what external intelligence adds on phishing that local analysis missed.
 
-    python -m tools.enrich_eval <folder> [--max-messages 20] [--max-lookups 4] [--urls] [--csv out.csv] [--yes]
+    python -m tools.enrich_eval <folder> [--label phish|benign] [--max-messages 20] [--sample]
+                                [--max-lookups 4] [--urls] [--csv out.csv] [--yes]
+
+--label phish   (default) the folder holds phishing: how many messages scored Low are caught after lookups
+--label benign  the folder holds legitimate mail: how many messages scored Low are pushed to Medium or High by
+                lookups (false alarms caused by external intelligence)
+--sample        pick the messages at random (fixed seed, repeatable) instead of the first ones found
 
 What it does
   1. Analyses every .eml/.msg/.emlx/.mbox in <folder> locally, exactly as the app does.
@@ -24,6 +30,7 @@ from __future__ import annotations
 import argparse
 import csv
 import os
+import random
 import shutil
 import sys
 import tempfile
@@ -63,7 +70,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--data-dir", type=Path,
                     default=Path(os.environ.get("PHISHTRIAGE_DATA_DIR", "user_data")).expanduser(),
                     help="your PhishTriage data folder, for Settings and keys (default: the app's)")
+    ap.add_argument("--label", choices=("phish", "benign"), default="phish")
     ap.add_argument("--max-messages", type=int, default=20)
+    ap.add_argument("--sample", action="store_true", help="choose messages at random (seed 1, repeatable)")
     ap.add_argument("--max-lookups", type=int, default=4, help="lookups per message (default 4)")
     ap.add_argument("--urls", action="store_true", help="also send full URLs (they can contain private tokens)")
     ap.add_argument("--csv", type=Path)
@@ -100,8 +109,11 @@ def main(argv: list[str] | None = None) -> int:
             for i, r in enumerate(batch.results, 1):
                 total += 1
                 name = path.name if len(batch.results) == 1 else f"{path.name} #{i}"
-                if r.report["assessment"]["risk_band"] in ("low", "inconclusive") and len(missed) < a.max_messages:
+                if r.report["assessment"]["risk_band"] in ("low", "inconclusive"):
                     missed.append((name, r.report))
+        if a.sample:
+            random.Random(1).shuffle(missed)
+        missed = missed[:a.max_messages]
         print(f"{total} messages analysed locally; {len(missed)} scored Low and will be checked.")
         if not missed:
             return 0
@@ -142,8 +154,12 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  provider stopped: {result.summary['halted']}")
 
         caught = sum(1 for r in rows if r["after_band"] in ("medium", "high"))
-        print(f"\nMissed by local analysis: {len(rows)}. Caught after lookups (Medium or High): {caught} "
-              f"({100 * caught / len(rows):.0f}%). Lookup errors: {errors}.")
+        if a.label == "benign":
+            print(f"\nLegitimate messages scored Low: {len(rows)}. Pushed to Medium or High by lookups (false alarms): "
+                  f"{caught} ({100 * caught / len(rows):.0f}%). Lookup errors: {errors}.")
+        else:
+            print(f"\nMissed by local analysis: {len(rows)}. Caught after lookups (Medium or High): {caught} "
+                  f"({100 * caught / len(rows):.0f}%). Lookup errors: {errors}.")
         for (b, af), c in sorted(moved.items()):
             print(f"  {b} -> {af}: {c}")
         print("A clean or unknown result never lowers a score, so 'still Low' means no provider knew the indicators.")

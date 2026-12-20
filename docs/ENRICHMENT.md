@@ -115,3 +115,13 @@ confirmation, then runs the lookups with the providers and keys set up in Settin
 same way the app does after a lookup job. It uses a temporary database (deleted at the end), so nothing is added to
 the investigation history; full URLs are sent only with `--urls`; provider rate limits apply (VirusTotal free: 4 a
 minute, 500 a day). Use only samples you may send indicators from; VirusTotal's free API is for non-commercial use.
+
+## Which indicators are looked up first
+The per-investigation limit is spent in this order: the sender's and the links' own domains; attachment hashes and
+indicators found inside attachments; other hosts (images, footer links); the relaying servers' public IPs last (large
+mail platforms relay for everyone and are almost never listed). Never sent: text that is not a real domain name
+(look-alike letters such as mathematical bold are folded to plain ones first), and shared platforms whose reputation
+says nothing about one sender: brand-owned and free-tenant domains, link shorteners and `lookup_skip_domains`
+(clouds, CDNs, image hosts, bulk-mail services) in `config/scoring_rules.json`. These lists affect lookups only, not
+local scoring. Measured on 15 locally missed phishing samples: with IPs first and 4 lookups each, 2 were caught; with
+12 lookups each (domains reached VirusTotal), 9 (60%).

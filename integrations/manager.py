@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import ipaddress
 import logging
+import re
+import unicodedata
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 from typing import Any, Callable
@@ -20,7 +22,9 @@ from config.user_config import UserConfig
 from database.repository import Repository
 from engine.defang import defang
 from engine.context import load_rules
-from engine.domains import registrable_domain
+from engine.domains import has_public_suffix, registrable_domain
+from engine.indicator_roles import url_class
+from engine.url_analyzer import SHORTENERS
 from engine.watchlist import build_watchlist
 from integrations.base import (
     InvalidKeyError, Observation, Provider, ProviderError, RateLimitedError, RejectedIndicator,
@@ -67,6 +71,35 @@ def _is_ip(host: str) -> bool:
         return False
 
 
+_LDH = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+")
+
+
+def lookup_domain(host: str) -> str | None:
+    """The registrable domain to look up, or None when the host is not a real domain name.
+
+    Look-alike letters (mathematical bold, full-width) are folded to plain ones first, so a disguised 'cp.nl' is looked
+    up as cp.nl. Text that only resembles a host ('i.imgurcom', a domain glued to digits) is never sent."""
+    h = unicodedata.normalize("NFKC", host or "").strip().strip(".").lower()
+    reserved = h.rsplit(".", 1)[-1] in ("example", "test") and "." in h      # RFC 2606 names used in test fixtures
+    if not h or _is_ip(h) or not (has_public_suffix(h) or reserved):
+        return None
+    reg = registrable_domain(h)
+    try:
+        ascii_reg = reg.encode("idna").decode("ascii")
+    except UnicodeError:
+        return None
+    return reg if _LDH.fullmatch(ascii_reg) and len(ascii_reg) <= 253 else None
+
+
+def infrastructure_domains(rules: dict[str, Any]) -> set[str]:
+    """Shared platforms (mail services, clouds, shorteners, image hosts): a lookup describes the platform, not the
+    sender, and costs a lookup that a sender or link domain needs."""
+    dom = rules.get("detection", {}).get("domain", {})
+    names = (list(dom.get("brand_owned_domains", [])) + list(dom.get("free_tenant_domains", []))
+             + list(dom.get("lookup_skip_domains", [])) + sorted(SHORTENERS))
+    return {registrable_domain(d) for d in names}
+
+
 def build_plan(report: dict[str, Any], user: UserConfig, providers: dict[str, Provider], *,
                send_urls: bool = False, max_items: int = MAX_ITEMS) -> EnrichmentPlan:
     plan = EnrichmentPlan(send_urls=send_urls)
@@ -75,13 +108,17 @@ def build_plan(report: dict[str, Any], user: UserConfig, providers: dict[str, Pr
     own = {registrable_domain(d) for d in user.own_domains}
     brands = {w.domain for w in build_watchlist(user) if w.kind == "brand"}
     webmail = {registrable_domain(d) for d in load_rules().get("detection", {}).get("domain", {}).get("free_webmail_domains", [])}
-    candidates: list[tuple[str, str]] = []
+    infra = infrastructure_domains(load_rules())
+    # Lookups are spent in order of what they can tell about THIS message: the sender's and the links' own domains
+    # first, then attachment hashes, then other hosts (images, footer links), and the relaying servers' IPs last:
+    # large mail platforms relay for everyone and are almost never listed, so they must not crowd out the rest.
+    tiers: dict[int, list[tuple[str, str]]] = {0: [], 1: [], 2: [], 3: []}
     seen: set[tuple[str, str]] = set()
 
-    def add(itype: str, value: str) -> None:
+    def add(itype: str, value: str, tier: int) -> None:
         if value and (itype, value) not in seen:
             seen.add((itype, value))
-            candidates.append((itype, value))
+            tiers[tier].append((itype, value))
 
     def skip(itype: str, value: str, reason: str) -> None:
         if (itype, value, reason) not in {(s["type"], s["indicator"], s["reason"]) for s in plan.skipped}:
@@ -89,30 +126,43 @@ def build_plan(report: dict[str, Any], user: UserConfig, providers: dict[str, Pr
 
     for ip in msg["ips"]:
         if ip["is_public"]:
-            add("ip", ip["ip"])
+            add("ip", ip["ip"], 3)
         else:
             skip("ip", ip["ip"], "non-public address (never sent)")
 
     ins_results = list(((report.get("inspection") or {}).get("results") or {}).values())
     for res in ins_results:                                         # indicators found INSIDE attachments
         for ip in res.get("iocs", {}).get("ips", []):
-            add("ip", ip)
-    hosts: set[str] = set()
+            add("ip", ip, 1)
+    hosts: dict[str, int] = {}
+
+    def host(h: str, tier: int) -> None:
+        if h and not _is_ip(h):
+            hosts[h] = min(tier, hosts.get(h, tier))
+
     for res in ins_results:
-        hosts.update(res.get("iocs", {}).get("domains", []))
+        for h in res.get("iocs", {}).get("domains", []):
+            host(h, 1)
     for key in ("from", "reply_to", "return_path", "sender"):          # NOT to/cc: those identify the recipient
-        hosts.update(a["domain"] for a in top[key] if a.get("domain"))
-    hosts.update(u["host"] for u in msg["urls"] if u["host"] and not _is_ip(u["host"]))
-    for h in sorted(hosts):
-        reg = registrable_domain(h)
-        if reg in own:
+        for a in top[key]:
+            host(a.get("domain") or "", 0)
+    for u in msg["urls"]:
+        host(u["host"] or "", 0 if url_class(u, brands) == "destination" else 2)
+    for h, tier in sorted(hosts.items(), key=lambda kv: (kv[1], kv[0])):
+        reg = lookup_domain(h)
+        if reg is None:
+            skip("domain", h, "not a valid domain name (never sent)")
+        elif reg in own:
             skip("domain", reg, "your own domain (never sent)")
         elif reg in brands:
             skip("domain", reg, "well-known brand domain (a lookup would not help)")
         elif reg in webmail:
             skip("domain", reg, "free webmail provider (a lookup describes the provider, not this sender)")
+        elif reg in infra:
+            skip("domain", reg, "shared platform such as a mail service, cloud, shortener or image host "
+                                "(a lookup describes the platform, not this sender)")
         else:
-            add("domain", reg)
+            add("domain", reg, tier)
 
     for u in msg["urls"]:
         if u["scheme"] not in ("http", "https"):
@@ -122,7 +172,7 @@ def build_plan(report: dict[str, Any], user: UserConfig, providers: dict[str, Pr
             skip("url", u["defanged"], "home page of a well-known brand (a social or footer link; a lookup would not help)")
             continue
         if send_urls:
-            add("url", u["url"])
+            add("url", u["url"], 0 if url_class(u, brands) == "destination" else 2)
         else:
             skip("url", u["defanged"], "full URLs not approved (they can contain private tokens)")
 
@@ -130,20 +180,20 @@ def build_plan(report: dict[str, Any], user: UserConfig, providers: dict[str, Pr
         for u in res.get("iocs", {}).get("urls", []):
             if u.lower().startswith(("http://", "https://")):
                 if send_urls:
-                    add("url", u)
+                    add("url", u, 1)
                 else:
                     skip("url", defang(u), "full URLs not approved (they can contain private tokens)")
         for m in res.get("members", []):                            # hashes of risky inner files only
             if m.get("sha256") and (set(m.get("flags", [])) & {"executable_or_script", "vba_project", "type_mismatch"}
                                     or (m.get("detected_type") or "").split(" ")[0] in ("windows-executable", "elf-executable")):
-                add("file_hash", m["sha256"])
+                add("file_hash", m["sha256"], 1)
     for a in msg["attachments"]:
         if a["size"] > 0:
-            add("file_hash", a["sha256"])
+            add("file_hash", a["sha256"], 1)
         else:
             skip("file_hash", a["sha256"], "empty attachment")
 
-    for itype, value in candidates:
+    for itype, value in tiers[0] + tiers[1] + tiers[2] + tiers[3]:
         handlers = [p for p in providers.values() if itype in p.supported_types]
         if not handlers:
             skip(itype, value, f"no enabled provider handles {itype} indicators")

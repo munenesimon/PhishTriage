@@ -80,3 +80,9 @@ def test_clean_results_never_lower_or_raise(monkeypatch, folder, tmp_path, capsy
 def test_no_provider(monkeypatch, folder, tmp_path, capsys):
     monkeypatch.setattr(ev, "build_providers", lambda user, store: ({}, {"virustotal": "enabled but no API key is stored"}))
     assert ev.main([str(folder), "--data-dir", str(tmp_path / "ud")]) == 2
+
+
+def test_benign_label_reports_false_alarms(monkeypatch, folder, tmp_path, capsys):
+    p = ScriptedProvider(default="malicious", name="vt", types={"domain"})
+    run(monkeypatch, folder, tmp_path, p, "--label", "benign", "--sample")
+    assert "Pushed to Medium or High by lookups (false alarms): 1" in capsys.readouterr().out
