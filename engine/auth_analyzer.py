@@ -36,9 +36,14 @@ def parse_authentication_results(value: str) -> dict[str, Any]:
     if not parts:
         return {"authserv_id": "", "results": []}
     head = parts[0].split()
-    authserv = head[0].lower() if head else ""
+    # RFC 8601 puts the receiving system's name (authserv-id) first. Microsoft 365 omits it and starts with
+    # "spf=pass ...", so a first part that is already a method result has no authserv-id.
+    if _RESULT.match(parts[0]) and "=" in head[0]:
+        authserv, method_parts = "", parts
+    else:
+        authserv, method_parts = (head[0].lower() if head else ""), parts[1:]
     results = []
-    for p in parts[1:]:
+    for p in method_parts:
         m = _RESULT.match(p)
         if not m:
             continue
@@ -116,6 +121,9 @@ def _classify_headers(rec: MessageRecord, trusted_ids: list[str]) -> list[dict[s
         parsed = parse_authentication_results(v)
         if not trusted_ids:
             trusted, reason = False, "no trusted authserv-id is configured"
+        elif not parsed["authserv_id"]:
+            trusted, reason = False, ("the header names no receiving system (authserv-id), as Microsoft 365 writes it, "
+                                      "so it cannot be tied to a trusted system")
         elif not _host_matches(parsed["authserv_id"], trusted_ids):
             trusted, reason = False, f"authserv-id {parsed['authserv_id']!r} is not in the trusted list"
         elif chain_reason:

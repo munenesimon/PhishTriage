@@ -212,12 +212,18 @@ def assess(parsed: ParsedMessage, findings: list[Finding], rules: dict[str, Any]
     if band == "inconclusive":
         confidence = "low"
 
-    top3 = [c for c in scored["contributions"] if c["counted_points"] > 0][:3]
+    counted = [c for c in scored["contributions"] if c["counted_points"] > 0]
     titles = {f.rule_id + "|" + f.evidence_ref: f.title for f in all_findings}
-    parts = [f"{c['rule_id']} (+{c['counted_points']:g}): {titles.get(c['rule_id'] + '|' + c['evidence_ref'], '')}" for c in top3]
+    parts = [f"{c['rule_id']} (+{c['counted_points']:g}): {titles.get(c['rule_id'] + '|' + c['evidence_ref'], '')}"
+             for c in counted[:3]]
+    rest = [f"{c['rule_id']} (+{c['counted_points']:g})" for c in counted[3:]]
+    if parts:      # every contributor is named, so the summary always matches the contributions table
+        contributors = (f"Main contributors ({len(parts)} of {len(counted)}): " if rest else "Contributors: ") + "; ".join(parts) + \
+            (f". Also counted: {', '.join(rest)}." if rest else ".")
+    else:
+        contributors = "No scored indicators were found."
     rationale = (score_text({"risk_score": scored["score"], "uncapped_score": scored["uncapped_score"]}) +
-                 f" gives risk band '{band}'. " +
-                 ("Main contributors: " + "; ".join(parts) + "." if parts else "No scored indicators were found.") +
+                 f" gives risk band '{band}'. " + contributors +
                  (f" {inconclusive_reason}" if inconclusive_reason else "") +
                  " Risk reflects the severity of what was observed; confidence (" + confidence + ") reflects how complete and "
                  "trustworthy the evidence is. Neither is proof that the message is malicious or safe.")

@@ -335,6 +335,9 @@ def render_scanners(report: dict) -> None:
                          "result": r["status"].replace("_", " "), "found": found, "note": r.get("note", "")})
         if rows:
             show_table(rows)
+        else:
+            st.caption(f"{labels.get(name, name)}: nothing to scan "
+                       f"({'the message has no attachments' if name == 'clamav' else 'no content'}).")
     st.caption("'clean' and 'no match' only mean nothing known was found; they are not proof that a file is safe.")
 
 

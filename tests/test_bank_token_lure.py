@@ -128,3 +128,72 @@ def test_logos_inside_a_forwarded_message_do_not_count_for_the_outer_sender():
 def test_token_lure_wording(text, rule, expected):
     _, out, _ = analyse(make([("From", "a@x.example")] + BASE, body=text))
     assert (rule in ids(out)) == expected
+
+
+# ============================================================ review of report PT-20261220-B5041E (round 12)
+@pytest.mark.parametrize("text,is_request", [
+    ("You've successfully reset your password. No further action is required.", False),
+    ("Reminder: you can update your account details at any time in Settings.", False),
+    ("We will never ask you to verify your password or provide your PIN by email.", False),
+    ("Your Digital Token was updated on 12 Feb. If this wasn't you, call the number on your card.", False),
+    ("If you did not make this change, reset your password.", True),       # ambiguous on purpose: phish use it too
+    ("Your password has been updated, please verify your login now.", True),   # a request cue wins
+    ("We will never ask for your PIN. Click here to verify your password.", True),   # judged per sentence
+    ("No action is required. Verify your password below to keep access.", True),
+])
+def test_credential_rule_needs_a_request_not_a_notice_promise_or_option(text, is_request):
+    _, out, _ = analyse(make([("From", "a@x.example")] + BASE, body=text))
+    assert ("CNT-001" in ids(out)) == is_request
+
+
+def test_sender_platform_and_brand_claim_are_independent_facts():
+    """SND-010 = who can create the address; SND-011 = what identity it claims. Each fires without the other."""
+    _, platform_only, _ = analyse(make([("From", "Project <noreply@proj-1.firebaseapp.com>")] + BASE, body="hi"))
+    assert "SND-010" in ids(platform_only) and "SND-011" not in ids(platform_only)
+    _, claim_only, _ = analyse(lure(False, sender="noreply@secure-notices.example"))
+    assert "SND-011" in ids(claim_only) and "SND-010" not in ids(claim_only)
+    sender_groups = {f.rule_id: f.signal_group for f in claim_only.findings + platform_only.findings
+                     if f.rule_id in ("SND-010", "SND-011")}
+    assert sender_groups["SND-010"] != sender_groups["SND-011"]           # deliberately scored separately
+
+
+def test_summary_names_every_contributor():
+    parsed, out, rules = analyse(lure())
+    assessment, _ = assess(parsed, out.findings, rules, out.authentication)
+    counted = [c["rule_id"] for c in assessment["contributions"] if c["counted_points"] > 0]
+    assert len(counted) == 5 and all(r in assessment["rationale"] for r in counted)
+    assert "Main contributors (3 of 5)" in assessment["rationale"] and "Also counted: " in assessment["rationale"]
+
+
+def test_microsoft_style_authentication_results_without_authserv_id():
+    from engine.auth_analyzer import parse_authentication_results
+    p = parse_authentication_results("spf=pass (sender IP is 192.0.2.7) smtp.mailfrom=a.example; dkim=pass "
+                                     "(signature was verified) header.d=a.example;dmarc=permerror action=none "
+                                     "header.from=a.example;compauth=pass reason=111")
+    assert p["authserv_id"] == "" and [r["method"] for r in p["results"]] == ["spf", "dkim", "dmarc", "compauth"]
+    assert parse_authentication_results("mx.example; spf=fail smtp.mailfrom=b.example")["authserv_id"] == "mx.example"
+    raw = make([("Authentication-Results", "spf=pass (sender IP is 192.0.2.7) smtp.mailfrom=a.example; dkim=pass "
+                 "header.d=a.example"), ("From", "a@a.example")] + BASE, body="hi")
+    _, out, _ = analyse(raw, user=__import__("config.user_config", fromlist=["UserConfig"]).UserConfig(
+        trusted_authserv_ids=["mx.example"]))
+    spf = out.authentication["spf"]
+    assert spf["status"] == "unverified" and spf["result"] == "pass"       # shown, never trusted
+    assert any("names no receiving system" in f.rationale for f in out.findings if f.rule_id == "AUTH-001")
+
+
+def test_report_says_why_there_are_no_lookups_and_when_there_is_nothing_to_scan():
+    from integrations.findings import lookup_status_text
+    assert "were not run" in lookup_status_text({}) and "Enrichment tab" in lookup_status_text({})
+    assert "returned no results" in lookup_status_text({"enriched_at": "2026-12-20T09:05:00+00:00"})
+
+
+def test_pdf_explains_missing_lookups_and_an_attachment_free_clamav_run(settings, repo, tmp_path):
+    from pypdf import PdfReader
+    from engine.pipeline import analyze_eml
+    from reports.pdf_report import build_pdf
+    res = analyze_eml(lure(), "x.eml", settings, repo)
+    report = repo.get_by_reference(res.reference)
+    report["scanners"] = {"clamav": {"status": "ran", "results": [], "note": ""}}
+    text = " ".join(" ".join(p.extract_text().split()) for p in PdfReader(str(build_pdf(report, tmp_path / "r.pdf"))).pages)
+    assert "ClamAV: nothing to scan (the message has no attachments)" in text
+    assert "lookups were not run for this investigation" in text and "No external lookups were performed" not in text

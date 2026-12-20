@@ -22,7 +22,7 @@ from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Space
 from engine.defang import defang, defang_text
 from engine.ip_intelligence import geo_text, row_network, row_place
 from engine.risk_scoring import score_text
-from integrations.findings import detection_text, freshness_summary, result_age
+from integrations.findings import detection_text, freshness_summary, lookup_status_text, result_age
 
 BAND_COLOURS = {"low": "#2e7d32", "medium": "#ef6c00", "high": "#c62828", "inconclusive": "#546e7a"}
 SEV_COLOURS = {"high": "#c62828", "medium": "#ef6c00", "low": "#6d6d6d", "info": "#9e9e9e"}
@@ -272,6 +272,11 @@ def build_pdf(report: dict[str, Any], path: Path, *, raw_indicators: bool = Fals
             if sec.get("status") == "unavailable":
                 story.append(Paragraph(safe(f"{labels.get(name, name)}: not run. {sec.get('note', '')} Unknown, not clean.", 300), st["small"]))
                 continue
+            if not sec.get("results"):
+                story.append(Paragraph(safe(f"{labels.get(name, name)}: nothing to scan "
+                                            f"({'the message has no attachments' if name == 'clamav' else 'no content'})."),
+                                       st["small"]))
+                continue
             rows = [_hdr(["Scanner", "Target", "Result", "Found"], st)]
             for r in sec.get("results", []):
                 found = (", ".join(r.get("signatures", [])) if name == "clamav"
@@ -294,7 +299,7 @@ def build_pdf(report: dict[str, Any], path: Path, *, raw_indicators: bool = Fals
         story.append(_table(rows, [20 * mm, W - 123 * mm, 20 * mm, 18 * mm, 20 * mm, 28 * mm, 17 * mm], st))
         story.append(Paragraph("'unknown' means the provider had no usable answer. It is not the same as clean.", st["small"]))
     else:
-        story.append(Paragraph("No external lookups were performed or returned for this investigation.", st["small"]))
+        story.append(Paragraph(lookup_status_text(inv), st["small"]))
 
     if msg.get("warnings"):
         story.append(Paragraph("Parsing limitations", st["h2"]))

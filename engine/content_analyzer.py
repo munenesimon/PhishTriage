@@ -68,6 +68,29 @@ RULES: list[tuple[str, str, Severity, str, list[str]]] = [
 _COMPILED = [(rid, title, sev, why, [re.compile(p, re.IGNORECASE) for p in pats]) for rid, title, sev, why, pats in RULES]
 
 
+# Request rules (credentials, codes) must not fire on notices that only REPORT a change, PROMISE never to ask, or offer
+# an option. Judged per sentence; a sentence that also carries a request cue ('please', 'click', 'must') still counts.
+REQUEST_RULES = {"CNT-001", "CNT-005"}
+NOT_A_REQUEST = re.compile(
+    r"(?i)\b(never|will not|won't|do not|don't|would never)\s+(ask|request|e-?mail|call|text|send|contact)\b"
+    r"|\b(successfully|has been|have been|was|were|you've|you have)\s+(\w+\s+){0,2}?"
+    r"(reset|changed|updated|verified|confirmed|re-?activated|renewed|registered)\b"
+    r"|\b(at any time|whenever you (like|want|wish)|if you (ever )?wish)\b"
+    r"|\bno (further )?action (is )?(required|needed)\b")
+REQUEST_CUE = re.compile(r"(?i)\b(please|kindly|click|tap|follow the link|must|required to|need to|immediately|now)\b")
+
+
+def _sentence(text: str, m: re.Match[str]) -> str:
+    start = max(text.rfind(c, 0, m.start()) for c in ".!?\n") + 1
+    ends = [i for i in (text.find(c, m.end()) for c in ".!?\n") if i != -1]
+    return text[start:min(ends) if ends else len(text)]
+
+
+def _is_request(text: str, m: re.Match[str]) -> bool:
+    s = _sentence(text, m)
+    return not NOT_A_REQUEST.search(s) or bool(REQUEST_CUE.search(s))
+
+
 def _context(text: str, m: re.Match[str], width: int = 40) -> str:
     start, end = max(0, m.start() - width), min(len(text), m.end() + width)
     return " ".join(text[start:end].split())
@@ -84,6 +107,8 @@ def analyze_content(ctx: AnalysisContext) -> list[Finding]:
             body = body[:200_000]
             for pat in patterns:
                 for m in pat.finditer(body):
+                    if rule_id in REQUEST_RULES and not _is_request(body, m):
+                        continue                    # a notice, a promise or an option, not a request: try the next match
                     if len(hits) < cap:
                         hits.append({"phrase": " ".join(m.group(0).split())[:120], "context": _context(body, m)})
                     if rec.path not in paths:

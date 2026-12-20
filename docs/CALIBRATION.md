@@ -153,3 +153,38 @@ bank's site, "token no longer valid / update your Digital Token") scored Low 6. 
   The real Microsoft newsletter from round 7 stays Low 9; an early draft of SND-011 raised it to Medium 39 (one company
   with several domains, and images from forwarded messages), which is why those two exclusions exist. Corpus: no false
   positives or negatives.
+
+## Round 12: review of report PT-20261220-B5041E (rules 1.6.0-rc3)
+**Why SND-010 and SND-011 may both count (and why that is not double counting).** Both concern the From address,
+but they record different facts, and each fires without the other (tested):
+* SND-010 (low, 5) is about **who can obtain the address**: a free cloud-tenant or app-platform project anyone can
+  create in minutes. It fires for every Firebase sender, including legitimate apps' own account emails, which is
+  why it is worth only 5.
+* SND-011 (medium, 18) is about **what identity the message claims**: the display name and the message's own logo
+  domain name a brand, while the sender is someone else. It fires the same way for a sender on a registered
+  domain (`secure-notices.example`), where SND-010 does not.
+* They are in separate signal groups on purpose. Together they say "a brand claim from a throwaway address", which is
+  stronger than either; the throwaway part adds only 5 points. COR-001 (+12) then rewards *agreement between
+  unrelated kinds* of evidence (a credential request in the text plus a sender anomaly); it is part of the design,
+  and only one sender anomaly is used for it.
+* If the corpus later shows this pair inflating legitimate mail, the fix is to put SND-010 in the same signal group
+  as SND-011 (it would then count x0.25 as a secondary signal), not to drop either rule.
+
+**CNT-001 must be a request, not a notice.** Measured on typical legitimate account notices, the older CNT-001
+patterns matched 4 of 8. Request rules (CNT-001, CNT-005) are now judged per sentence: a sentence that only reports a
+completed change ("You've successfully reset your password"), promises never to ask ("We will never ask you to verify
+your password"), or offers an option ("update your details at any time") or says "no action is required" does not
+count, unless it also carries a request cue (please, click, must, now...). "If you did not make this change, reset
+your password" still counts on purpose: phishing uses the same wording, so the sender and link evidence decide.
+
+**Other points from the review:**
+* *Hidden text (CNT-010) is gone in rc2 on purpose*: the only "hidden" text was the button label, white on red,
+  which is visible (round 11). The white `&nbsp;` spacer paragraph contains no text and was never counted.
+* *No external lookups*: they had not been run; lookups are opt-in per investigation. The PDF now says so ("not run;
+  optional; approve in the Enrichment tab") or, if they ran, "returned no results", instead of one ambiguous line.
+* *Summary vs contributions table*: the summary now names every counted contributor ("Main contributors (3 of 5): ...
+  Also counted: CNT-003 (+6), SND-010 (+5)").
+* *Microsoft 365 Authentication-Results* start with `spf=pass` and name no receiving system; the first result was
+  being mistaken for the system name, so SPF showed "unavailable". It is now read correctly and stays unverified
+  (a header that names no system can never be trusted).
+* *Empty ClamAV table*: with no attachments the PDF and app now say "nothing to scan".
