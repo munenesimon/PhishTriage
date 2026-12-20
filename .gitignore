@@ -28,3 +28,6 @@ run_tests_output.txt
 *.mmdb
 *.mmdb.gz
 GeoLite2-*/
+
+# Local evaluation samples (third-party mail, never committed)
+eval_samples/

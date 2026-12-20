@@ -1,0 +1,161 @@
+"""Measure what external intelligence adds on phishing that local analysis missed.
+
+    python -m tools.enrich_eval <folder> [--max-messages 20] [--max-lookups 4] [--urls] [--csv out.csv] [--yes]
+
+What it does
+  1. Analyses every .eml/.msg/.emlx/.mbox in <folder> locally, exactly as the app does.
+  2. Keeps the messages scored Low (missed), up to --max-messages.
+  3. Builds the app's normal lookup plan for each (public IPs, registrable domains, attachment hashes; full URLs only
+     with --urls), capped at --max-lookups per message, and prints everything that would be sent, to which provider.
+  4. Asks for confirmation (or --yes), runs the lookups with the providers switched on in Settings, using the keys in
+     your credential store and each provider's own rate limits (VirusTotal free: 4 a minute, 500 a day).
+  5. Re-scores with the results and prints before -> after for each message, plus a summary.
+
+What it does not do
+  * It never writes to your investigation history: everything goes to a temporary database that is deleted at the end
+    (its lookup cache included).
+  * It never opens attachments, fetches links or uploads files; providers receive only the indicators listed in step 3.
+  * It prints rule IDs and counts, not message content. The CSV adds file names; keep it with the samples.
+
+Only point it at messages you are allowed to send indicators from. VirusTotal's free API is for non-commercial use.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import os
+import shutil
+import sys
+import tempfile
+from collections import Counter
+from pathlib import Path
+
+from config.secrets import SecretStore
+from config.settings import Settings
+from config.user_config import load_user_config
+from database.repository import Repository
+from engine.context import load_rules
+from engine.correlation import assess
+from engine.email_parser import IngestError
+from engine.enrichment import facts_from_report
+from engine.findings import Finding
+from engine.indicator_roles import indicator_classes
+from engine.pipeline import analyze_upload
+from engine.watchlist import build_watchlist
+from integrations.findings import observations_to_findings
+from integrations.manager import EnrichmentManager, build_plan
+from integrations.registry import build_providers
+
+SUFFIXES = {".eml", ".msg", ".emlx", ".mbox"}
+
+
+def rescore(report: dict, observations: list[dict], rules: dict, brands: set[str]) -> tuple[dict, list[Finding]]:
+    """The same re-scoring the app does after a lookup job (engine.enrichment.reassess), without a stored report."""
+    local = [Finding.from_dict(f) for f in report["findings"] if not f["rule_id"].startswith(("TI-", "COR-"))]
+    roles = indicator_classes(report, brands)
+    return assess(facts_from_report(report), local + observations_to_findings(observations, roles), rules,
+                  report.get("authentication"), observations)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("folder", type=Path)
+    ap.add_argument("--data-dir", type=Path,
+                    default=Path(os.environ.get("PHISHTRIAGE_DATA_DIR", "user_data")).expanduser(),
+                    help="your PhishTriage data folder, for Settings and keys (default: the app's)")
+    ap.add_argument("--max-messages", type=int, default=20)
+    ap.add_argument("--max-lookups", type=int, default=4, help="lookups per message (default 4)")
+    ap.add_argument("--urls", action="store_true", help="also send full URLs (they can contain private tokens)")
+    ap.add_argument("--csv", type=Path)
+    ap.add_argument("--yes", action="store_true", help="do not ask before sending")
+    a = ap.parse_args(argv)
+
+    user = load_user_config(a.data_dir)
+    store = SecretStore(a.data_dir, use_default_keyring=os.environ.get("PHISHTRIAGE_SECRETS_BACKEND") != "file")
+    providers, unavailable = build_providers(user, store)
+    for name, why in unavailable.items():
+        print(f"  {name}: not used ({why})")
+    if not providers:
+        print("No lookup provider is switched on with a key. Set one up in Settings first.")
+        return 2
+    print("Providers: " + ", ".join(sorted(providers)))
+
+    rules = load_rules()
+    brands = {w.domain for w in build_watchlist(user) if w.kind == "brand"}
+    tmp = Path(tempfile.mkdtemp(prefix="phishtriage-enrich-eval-"))
+    repo = None
+    try:
+        settings = Settings(data_dir=tmp)
+        repo = Repository(settings)
+        missed, total = [], 0
+        for path in sorted(p for p in a.folder.rglob("*") if p.is_file() and p.suffix.lower() in SUFFIXES):
+            try:
+                batch = analyze_upload(path.read_bytes(), path.name, settings, repo, user_config=user, rules=rules)
+            except IngestError as exc:
+                print(f"  skipped {path.name}: {exc}")
+                continue
+            for i, r in enumerate(batch.results, 1):
+                total += 1
+                name = path.name if len(batch.results) == 1 else f"{path.name} #{i}"
+                if r.report["assessment"]["risk_band"] in ("low", "inconclusive") and len(missed) < a.max_messages:
+                    missed.append((name, r.report))
+        print(f"{total} messages analysed locally; {len(missed)} scored Low and will be checked.")
+        if not missed:
+            return 0
+
+        plans = [(name, report, build_plan(report, user, providers, send_urls=a.urls, max_items=a.max_lookups))
+                 for name, report in missed]
+        sent = Counter()
+        print("\nThese indicators would be sent:")
+        for name, _, plan in plans:
+            for provider, items in plan.disclosure().items():
+                for itype, value in items:
+                    sent[provider] += 1
+                    print(f"  {provider:10} {itype:9} {value}")
+        n = sum(sent.values())
+        vt = sent.get("virustotal", 0)
+        print(f"\n{n} lookups in total" + (f"; VirusTotal's limit of 4 a minute makes this about {vt // 4 + 1} minutes"
+                                             if vt else "") + ".")
+        if not a.yes and input("Send them? [y/N] ").strip().lower() not in ("y", "yes"):
+            print("Nothing sent.")
+            return 1
+
+        manager = EnrichmentManager(repo, providers, user.cache_ttl_hours)
+        rows, moved, errors = [], Counter(), 0
+        for k, (name, report, plan) in enumerate(plans, 1):
+            result = manager.run(plan.items)
+            errors += result.summary["errors"]
+            before = report["assessment"]
+            after, findings = rescore(report, result.observations, rules, brands)
+            ti = sorted({f.rule_id for f in findings if f.rule_id.startswith(("TI-", "COR-"))})
+            verdicts = dict(result.summary.get("verdicts", {}))
+            moved[(before["risk_band"], after["risk_band"])] += 1
+            print(f"[{k}/{len(plans)}] {before['risk_band']} {before['risk_score']} -> {after['risk_band']} "
+                  f"{after['risk_score']}  lookups {len(plan.items)} {verdicts}  {' '.join(ti)}")
+            rows.append({"file": name, "before_band": before["risk_band"], "before_score": before["risk_score"],
+                         "after_band": after["risk_band"], "after_score": after["risk_score"],
+                         "lookups": len(plan.items), "verdicts": verdicts, "rules_added": " ".join(ti)})
+            if result.summary.get("halted"):
+                print(f"  provider stopped: {result.summary['halted']}")
+
+        caught = sum(1 for r in rows if r["after_band"] in ("medium", "high"))
+        print(f"\nMissed by local analysis: {len(rows)}. Caught after lookups (Medium or High): {caught} "
+              f"({100 * caught / len(rows):.0f}%). Lookup errors: {errors}.")
+        for (b, af), c in sorted(moved.items()):
+            print(f"  {b} -> {af}: {c}")
+        print("A clean or unknown result never lowers a score, so 'still Low' means no provider knew the indicators.")
+        if a.csv:
+            with a.csv.open("w", newline="", encoding="utf-8") as fh:
+                w = csv.DictWriter(fh, fieldnames=list(rows[0]))
+                w.writeheader()
+                w.writerows(rows)
+            print(f"Per-message results written to {a.csv}")
+        return 0
+    finally:
+        if repo is not None:
+            repo.engine.dispose()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

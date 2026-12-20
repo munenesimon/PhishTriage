@@ -107,3 +107,11 @@ Settings > Local scanners. Both are off by default and run on this computer only
 ## Adding keys later
 Settings > Threat-intelligence providers: tick the provider, paste the key, Save key, then Test key (this sends the
 public address 8.8.8.8 to check the key works).
+
+## Measuring what lookups add (`tools/enrich_eval.py`)
+`python -m tools.enrich_eval <folder> [--max-messages 20] [--max-lookups 4] [--urls] [--csv out.csv]` analyses a
+folder locally, keeps the messages scored Low, shows every indicator it would send and to which provider, asks for
+confirmation, then runs the lookups with the providers and keys set up in Settings and re-scores each message the
+same way the app does after a lookup job. It uses a temporary database (deleted at the end), so nothing is added to
+the investigation history; full URLs are sent only with `--urls`; provider rate limits apply (VirusTotal free: 4 a
+minute, 500 a day). Use only samples you may send indicators from; VirusTotal's free API is for non-commercial use.
