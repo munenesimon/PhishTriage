@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
@@ -72,6 +73,8 @@ def write_json_report(report: dict[str, Any], directory: Path, reference: str) -
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"{reference}.json"
     tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    text = json.dumps(report, indent=2, ensure_ascii=False)
+    # Safety net: a stray unpaired surrogate from any untrusted field must not make the save fail.
+    tmp.write_text(re.sub("[\ud800-\udfff]", "\ufffd", text), encoding="utf-8")
     tmp.replace(path)
     return path

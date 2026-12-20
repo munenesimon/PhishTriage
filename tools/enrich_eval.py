@@ -94,6 +94,9 @@ def main(argv: list[str] | None = None) -> int:
             except IngestError as exc:
                 print(f"  skipped {path.name}: {exc}")
                 continue
+            except Exception as exc:                  # one bad sample must not end the whole measurement
+                print(f"  skipped {path.name}: analysis failed ({type(exc).__name__})")
+                continue
             for i, r in enumerate(batch.results, 1):
                 total += 1
                 name = path.name if len(batch.results) == 1 else f"{path.name} #{i}"

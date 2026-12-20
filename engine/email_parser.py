@@ -293,6 +293,21 @@ def sanitise_filename(raw: str) -> tuple[str, list[str]]:
     return name or "unnamed", flags
 
 
+_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
+def clean_text(value: str) -> str:
+    """Headers with raw 8-bit bytes (common in spam) come out of the email library with the bytes as placeholder
+    'surrogate' characters, which cannot be written to a report or database. Decode them as UTF-8 (invalid sequences
+    become U+FFFD), so 'Quote \u2013 plans' reads as sent instead of crashing the save."""
+    if not _SURROGATE.search(value):
+        return value
+    try:
+        return value.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+    except UnicodeError:
+        return _SURROGATE.sub("\ufffd", value)
+
+
 def _unfold(value: str) -> str:
     """Undo RFC 5322 line folding for storage. The original bytes remain untouched elsewhere."""
     return re.sub(r"\r?\n[ \t]+", " ", value).strip()
@@ -316,17 +331,17 @@ def _as_ip(value: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
 def _header_text(msg: Message, name: str) -> str:
     try:
         value = msg.get(name)
-        return "" if value is None else str(value)
+        return "" if value is None else clean_text(str(value))
     except Exception:
         for n, v in msg.raw_items():
             if n.lower() == name.lower():
-                return str(v)
+                return clean_text(str(v))
         return ""
 
 
 def _addresses(msg: Message, name: str) -> list[Address]:
     out: list[Address] = []
-    values = [str(v) for n, v in msg.raw_items() if n.lower() == name.lower()]
+    values = [clean_text(str(v)) for n, v in msg.raw_items() if n.lower() == name.lower()]
     decoded = []
     for v in values:
         try:
@@ -534,7 +549,7 @@ class _Parser:
             if i >= self.limits.max_headers:
                 self._warn(f"Header limit ({self.limits.max_headers}) reached; remaining headers ignored.", True)
                 break
-            headers.append((n, _unfold(str(v))))
+            headers.append((clean_text(n), _unfold(clean_text(str(v)))))
 
         def raw_all(name: str) -> list[str]:
             return [v for n, v in headers if n.lower() == name.lower()]
