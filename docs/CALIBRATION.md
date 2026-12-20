@@ -388,3 +388,34 @@ uncovered phishing wording ("unusual sign-in activity", "payment details require
 "we have blocked your account"); crypto lures ("your balance: 1.34 BTC", staking/stETH rewards); prize, dating and
 celebrity-investment scams. Next: broaden the content rules, tuned on one half of this set and the message-corpus,
 judged on the other half and on all legitimate sets.
+
+## Round 22: phrase families, tuned on half, judged on the other half (rules 1.6.0-rc11)
+phishing_pot split by sample number: odd = tuning (6,431), even = untouched (6,432). Candidate phrases were tested on
+the tuning half, the message-corpus and ~1,600 legitimate emails; every legitimate hit was removed or accepted
+explicitly. Phrases common in the misses but rare in legitimate mail were found by counting word pairs; dataset
+placeholders (the redaction address) were ignored. Families:
+* **CNT-014 (new, low 6)** account-security alerts: unusual/suspicious sign-in, "someone just logged into your
+  account from a new device".
+* **CNT-003** + blocked/limited/frozen accounts ("we've blocked your..."), "your storage is full", "your photos and
+  videos will be deleted". Anchored on "your", so "access can be limited" and a forwarded "quota was exceeded" in
+  legitimate threads do not match.
+* **CNT-002** + membership not renewed, unable to process payment, add/update payment details, re-shipping fees.
+* **CNT-006** + seed/recovery phrases, withdraw/claim crypto, BTC balances, staking/airdrop rewards.
+* **CNT-007** + free spins, % and welcome bonuses, claim your reward/bonus, refund ready/approved.
+  ("You have been selected" was dropped: an HR email used it.)
+* **CNT-015 (new, low 6)** blocked or verify/update wording in German, Portuguese, Dutch, French, Spanish. Weighted
+  low because no legitimate mail in those languages was available to check it against.
+
+| Set | Before | After |
+|---|---|---|
+| phishing_pot tuning half, missed | 59.9%* | 51.4% |
+| phishing_pot **untouched half**, missed | 59.9%* | 51.4% |
+| message-corpus unseen folder, Medium or High | 768/1,268 | 892/1,268 |
+| message-corpus other folder, Medium or High | 78/287 | 80/287 |
+| SpamAssassin spam, Medium or High | 78/299 | 78/299 |
+| All legitimate sets, Medium or High | 5/1,584 | 5/1,584 (unchanged) |
+
+\* whole-set baseline from round 21. The untouched half improved exactly as much as the tuning half, so the families
+generalise rather than memorise. Two accepted legitimate hits remain by decision (a genuine payment-declined and a
+genuine refund-approved template). Much of what is still missed is gambling, dating and marketing spam rather than
+credential phishing; the next gains need sender and link evidence, or lookups, more than wording.

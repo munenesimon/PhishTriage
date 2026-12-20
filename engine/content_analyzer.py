@@ -74,6 +74,58 @@ RULES: list[tuple[str, str, Severity, str, list[str]]] = [
       r"\b(airdrop|air-drop)\b",
       r"\bclaim (your |free )?\$?[A-Za-z0-9]{0,12} ?tokens?\b"]),
 ]
+# Round 22: phrase families measured on half of a public phishing set (phishing_pot) and the message-corpus, checked
+# against ~1,600 legitimate emails, then judged on the untouched half. See docs/CALIBRATION.md.
+_ADDITIONS: dict[str, list[str]] = {
+    "CNT-002": [
+        "\\b(membership|subscription)\\b[^.\\n]{0,30}\\b(not\\s+(been\\s+)?renewed|could\\s?n[o']t\\s+be\\s+renewed|has\\s+expired|is\\s+suspended|on\\s+hold)",
+        '\\b(unable|failed)\\s+to\\s+(process|charge|renew|collect)\\b[^.\\n]{0,30}\\b(payment|card|subscription|renewal|membership)',
+        '\\b(add|enter|provide|confirm|verify|update)\\s+(your\\s+)?(new\\s+)?(payment|billing|card)\\s+(details|information|method)',
+        '\\b(payment|billing)\\s+(details|information)\\s+(required|needed|missing)',
+        '\\b(pay|settle)\\b[^.\\n]{0,30}\\b(re-?shipping|redelivery|delivery|customs|shipping|postage)\\s+(fee|fees|tax|taxes|charge|charges)',
+    ],
+    "CNT-003": [
+        '\\byour\\s+(account|access|profile|mailbox|card|wallet|apple\\s?id|icloud)\\b[^.\\n]{0,30}\\b(blocked|limited|frozen|on hold|suspended|deactivated|locked|restricted)\\b',
+        "\\bwe('ve|\\s+have)\\s+(blocked|suspended|limited|locked|frozen|restricted)\\s+your\\b",
+        '\\byour\\s+(storage|mailbox|cloud|icloud|drive|quota|inbox)\\b[^.\\n]{0,25}\\b(is\\s+)?(full|almost\\s+full|exceeded|limit\\s+reached|over\\s+(its\\s+)?limit)',
+        '\\b(your\\s+)?(photos|videos|files|documents|emails|messages)\\b[^.\\n]{0,30}\\b(will\\s+be|are\\s+being|are\\s+going\\s+to\\s+be)\\s+(permanently\\s+)?(deleted|removed|lost|erased)',
+    ],
+    "CNT-006": [
+        '\\b(seed|recovery|secret)\\s+phrase\\b',
+        '\\b(withdraw|claim)\\b[^.\\n]{0,25}\\b(btc|eth|usdt|bitcoin|crypto|tokens?)\\b',
+        '\\bbalance:?\\s*\\d+[.,]?\\d*\\s*(btc|eth|usdt|bitcoin)\\b',
+        '\\b(staking|airdrop|mining)\\s+(rewards?|summary|balance|bonus)\\b',
+    ],
+    "CNT-007": [
+        '\\bfree\\s+spins\\b',
+        '\\b\\d{2,3}%\\s+(deposit\\s+|match\\s+)?bonus\\b|\\bwelcome\\s+bonus\\b|\\bno[\\s-]deposit\\s+bonus\\b',
+        "\\b(today'?s|lucky)\\s+winner\\b",
+        '\\bclaim\\s+(your\\s+)?(free\\s+)?(gift|reward|bonus|prize|voucher|payout|winnings)\\b',
+        '\\brefund\\b[^.\\n]{0,40}\\b(ready|pending|approved|available|failed|issued)\\b',
+        '\\b(eligible|qualif(y|ied))\\s+for\\s+(a\\s+)?(tax\\s+)?refund\\b',
+    ],
+}
+RULES = [(rid, title, sev, why, pats + _ADDITIONS.get(rid, [])) for rid, title, sev, why, pats in RULES] + [
+    ("CNT-014", "Account-security alert wording", Severity.LOW,
+     "The text warns of unusual sign-in activity or a login from a new device. Real services send such alerts too, so "
+     "this only adds weight; check where the message really comes from and never sign in through its links.",
+     [
+        '\\b(unusual|suspicious|unrecogni[sz]ed|unauthori[sz]ed|irregular)\\s+(sign-?\\s?in|log-?\\s?in|login|activity|access\\s+attempt)',
+        '\\b(we\\s+(have\\s+)?detected|someone\\s+(just\\s+)?(tried|attempted|logged|signed))\\b[^.\\n]{0,40}\\b(sign|log|access|activity|login|your account)',
+        '\\b(logged|signed)\\s+in(to)?\\s+(to\\s+)?your\\s+account\\s+from\\s+(a\\s+)?new\\s+(device|location|browser)',
+    ]),
+    ("CNT-015", "Account-threat or verification wording in another language", Severity.LOW,
+     "German, Portuguese, Dutch, French or Spanish wording that an account, card or parcel is blocked or must be "
+     "verified or updated. Measured on phishing only: there is no legitimate mail in these languages to check it "
+     "against, so it is weighted low.",
+     [
+        '\\b(ihr|dein)\\s+(konto|zugang|postfach|paket)\\b[^.\\n]{0,40}\\b(gesperrt|eingeschr[äa]nkt|deaktiviert|blockiert|best[äa]tigen|verifizieren|aktualisieren)',
+        '\\b(sua|seu)\\s+(conta|acesso|cart[ãa]o|cadastro|encomenda)\\b[^.\\n]{0,40}\\b(bloquead[ao]|suspens[ao]|desativad[ao]|confirm(ar|e)|verific(ar|ue)|atualiz(ar|e))',
+        '\\b(uw|je)\\s+(account|rekening|pakket|toegang|mailbox)\\b[^.\\n]{0,40}\\b(geblokkeerd|opgeschort|verifi[eë]ren|bevestigen|bijwerken)',
+        '\\bvotre\\s+(compte|acc[eè]s|colis|carte|dossier)\\b[^.\\n]{0,40}\\b(bloqu[ée]|suspendu|d[ée]sactiv[ée]|v[ée]rifier|confirmer|mettre\\s+[àa]\\s+jour)',
+        '\\bsu\\s+(cuenta|acceso|paquete|tarjeta)\\b[^.\\n]{0,40}\\b(bloquead[ao]|suspendid[ao]|desactivad[ao]|verificar|confirmar|actualizar)',
+    ]),
+]
 _COMPILED = [(rid, title, sev, why, [re.compile(p, re.IGNORECASE) for p in pats]) for rid, title, sev, why, pats in RULES]
 
 

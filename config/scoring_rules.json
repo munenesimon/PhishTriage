@@ -1,5 +1,5 @@
 {
-  "version": "1.6.0-rc10",
+  "version": "1.6.0-rc11",
   "status": "calibrated against tests/fixtures/labelled_corpus (see docs/CALIBRATION.md); re-run tools/corpus_eval after any change",
   "detection": {
     "domain": {
@@ -193,6 +193,8 @@
     "FLT-001": 0,
     "URL-017": 10,
     "CNT-013": 6,
+    "CNT-014": 6,
+    "CNT-015": 6,
     "URL-016": 0,
     "AV-001": 35,
     "YAR-001": {
