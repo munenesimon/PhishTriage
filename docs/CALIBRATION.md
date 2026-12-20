@@ -370,3 +370,21 @@ High 65 -> 29. Almost all of it is one fake cloud-storage campaign whose display
 read as a domain ("Cloud.Notice"), so SND-003 fired by accident through the same bug as "R.Hughes". A rule that
 works by accident can fail by accident; these messages must be caught by their lure wording ("We've blocked your
 account... your photos and videos will be deleted"), which the content rules do not yet cover. Next round.
+
+## Round 21: phishing_pot baseline (rules 1.6.0-rc10)
+rf-peixoto/phishing_pot (https://github.com/rf-peixoto/phishing_pot), commit 9bd4695f (2026-12-11), CC BY-NC 4.0:
+12,864 real emails caught by long-exposed and seeded addresses (phishing mostly, also spam, fraud and malware),
+full headers, not defanged. Used for evaluation only and not stored in this repository. **The licence does not permit
+using it to evaluate a commercial product**: if PhishTriage is ever commercialised, results from this set must not be
+used for it.
+
+| | Messages | High | Medium | Low |
+|---|---|---|---|---|
+| phishing_pot | 12,863 (1 unreadable) | 6.6% | 33.5% | 59.9% |
+
+The miss rate is the same for English subjects (61%) as for others, so language is not the main gap. The misses:
+3,445 score 10-14, just below Medium (mostly casino "free spins"/bonus spam from free platforms with padding);
+uncovered phishing wording ("unusual sign-in activity", "payment details required", "membership not renewed",
+"we have blocked your account"); crypto lures ("your balance: 1.34 BTC", staking/stETH rewards); prize, dating and
+celebrity-investment scams. Next: broaden the content rules, tuned on one half of this set and the message-corpus,
+judged on the other half and on all legitimate sets.
