@@ -452,3 +452,23 @@ uploaded, not stored). False alarms: **3 (7.3%, one High) -> 1 (2.4%)**.
 * Residual (1): a genuine failed-payment notice asking to update billing information, with its link on the company's
   other domain. Wording alone may reach Medium (see the wording decision above).
 * Promotions unchanged at 2.2%; Airflow and Enron unchanged at 0%.
+
+## Round 25: legitimate multilingual mail for CNT-015 (measurement only, rules unchanged at 1.6.0-rc13)
+No rules changed. Source: the translated account and notification email templates of Mastodon (devise mailer and
+user mailer) and Discourse (server strings), in German, Portuguese (pt, pt-BR, pt-PT), Dutch, French and Spanish,
+built into 4,502 test emails (one per template per language, synthetic headers, kept outside the repository).
+* Per sentence: CNT-015 matches 46 of ~37,600 translated strings (0.12%), nearly all genuine moderation notices
+  ("Dein Konto wurde gesperrt", "Votre compte a été suspendu", "Sua conta foi suspensa"). The wording phishing uses
+  is the wording real services use for real suspensions.
+* Per email: 0 false alarms; CNT-015 counted in 27 emails, each scoring 6 (CNT-015 alone).
+* Effect of a higher weight (Medium or High among emails with CNT-015):
+
+  | Weight | Legitimate templates (27) | phishing_pot untouched half (38) | tuning half (44) |
+  | --- | --- | --- | --- |
+  | 6 (current) | 0 | 19 | 23 |
+  | 10 | 0 | 23 | 27 |
+  | 15 | 27 (all) | 38 | 44 |
+
+  10 gains 4 + 4 phishing samples with no legitimate cost here; 15 makes every genuine suspension notice Medium on
+  wording alone. Limits: template text with synthetic headers, not delivered mail; two apps; no marketing mail.
+* Coverage gap noted, not fixed: Spanish informal "tu cuenta" (Mastodon's register) is not matched; only "su cuenta".
