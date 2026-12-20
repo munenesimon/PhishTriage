@@ -595,9 +595,10 @@ class _Parser:
 
         disposition = (part.get_content_disposition() or "").lower()
         filename = self._filename(part)
-        is_text = ctype in ("text/plain", "text/html")
+        # text/x-amp-html is Gmail's AMP version of the HTML body, sent alongside it in multipart/alternative.
+        is_text = ctype in ("text/plain", "text/html", "text/x-amp-html")
         if is_text and disposition != "attachment" and not filename:
-            self._read_text_part(part, rec, ctype)
+            self._read_text_part(part, rec, "text/html" if ctype == "text/x-amp-html" else ctype)
         else:
             self._record_attachment(part, rec)
 

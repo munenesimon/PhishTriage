@@ -56,6 +56,17 @@ def _domain_in_path(path: str, host_reg: str) -> str:
     return ""
 
 
+def _names_the_sender(shown_reg: str, actual_reg: str, from_regs: set[str]) -> bool:
+    """The link text names the sender's own domain, or the same name with another ending as the link (zoom.com /
+    zoom.us). Only then is a text/destination mismatch treated as ordinary click tracking."""
+    if not shown_reg:
+        return False
+    if shown_reg in from_regs:
+        return True
+    label = split_domain(shown_reg)[1]
+    return bool(label) and len(label) >= 3 and label == split_domain(actual_reg)[1]
+
+
 def _anchor_host(text: str) -> str:
     m = ANCHOR_URLISH.match(text.strip())
     return m.group(1).lower() if m else ""
@@ -64,6 +75,7 @@ def _anchor_host(text: str) -> str:
 def analyze_urls(ctx: AnalysisContext) -> list[Finding]:
     out: list[Finding] = []
     top = ctx.parsed.top
+    from_regs = {registrable_domain(a.domain) for a in top.from_ if a.domain}
     sender_regs = {registrable_domain(a.domain) for g in (top.from_, top.reply_to, top.return_path) for a in g if a.domain}
     watch_regs = {w.domain for w in ctx.watch}
     hosting = [d.lower() for d in ctx.det("url", "free_hosting_domains", [])]
@@ -87,6 +99,23 @@ def analyze_urls(ctx: AnalysisContext) -> list[Finding]:
         if host:
             for text in u.anchor_texts:
                 shown = _anchor_host(text)
+                ordinary = not (_ip(host) or reg in SHORTENERS or split_domain(reg)[2] in UNCOMMON_TLDS
+                                or any(host == p or host.endswith("." + p) for p in hosting))
+                if (shown and registrable_domain(shown) != reg and ordinary
+                        and _names_the_sender(registrable_domain(shown), reg, from_regs)):
+                    # Measured: in real marketing mail the link text names the sender's own site and the link goes
+                    # through its tracking or partner domain ('samsung.com' -> global-cdm.net). In ~250 phishing
+                    # and spam mismatches this pattern was 5. Still shown, weighted low (CALIBRATION round 23). Only for
+                    # an ordinary destination: a raw IP, shortener, free host or abuse-prone TLD stays URL-001 (high).
+                    out.append(Finding("URL-019", Category.URL, Severity.LOW,
+                                       "Link text names the sender's own site, but the link goes elsewhere",
+                                       "The visible text names the sender's own website while the link goes through "
+                                       "another domain. Marketing mail does this for click tracking, so it is weak "
+                                       "evidence on its own; hover or check the destination before clicking.",
+                                       ref, EvidenceStatus.VERIFIED,
+                                       {"shown": text, "shown_domain": registrable_domain(shown), "actual_url": u.url,
+                                        "actual_domain": reg}, signal_group=grp))
+                    break
                 if shown and registrable_domain(shown) != reg:
                     out.append(Finding("URL-001", Category.URL, Severity.HIGH, "Link text shows a different site than the link goes to",
                                        "The visible link text names one site while the link actually points to another. "

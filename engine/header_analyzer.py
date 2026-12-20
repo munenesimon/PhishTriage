@@ -93,6 +93,19 @@ _MAILTO_OR_ADDR = re.compile(r"<?\s*([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{
 _MAILTO = re.compile(r"(?i)<?\s*mailto:([^>?\s,]+)")
 
 
+_MAIL_SUFFIX = re.compile(r"^-?(e?mails?|mailer|mailing|news|newsletters?|info|notifications?|noreply|updates|marketing)$")
+
+
+def _same_brand(domain_a: str, domain_b: str) -> bool:
+    la, lb = split_domain(domain_a)[1], split_domain(domain_b)[1]
+    if not la or not lb or len(la) < 3:
+        return False
+    if la == lb:
+        return True
+    short, long_ = sorted((la, lb), key=len)
+    return long_.startswith(short) and bool(_MAIL_SUFFIX.match(long_[len(short):]))
+
+
 def mailing_list(rec: MessageRecord) -> dict[str, str] | None:
     """The list a message was distributed by, from its own List-Post / List-Id headers (RFC 2369/2919).
     {'post': posting address or '', 'domain': registrable domain of the list, 'id': List-Id}, or None."""
@@ -212,6 +225,10 @@ def _analyze_message(ctx: AnalysisContext, rec: MessageRecord) -> list[Finding]:
         embedded |= {registrable_domain(m) for m in _DOMAIN_IN_TEXT.findall(name)
                      if has_public_suffix(m) and len(split_domain(m)[1]) > 1}
         embedded.discard("")
+        # The brand's own mailing domain is not a different domain: 'Academia.edu' from academia-mail.com,
+        # 'MQL5.community' from mql5.com. Only the same name, or the name plus a mailing suffix, counts as the same
+        # brand: 'paypal-security-alert' does not (lookalike rules judge that).
+        embedded = {e for e in embedded if not _same_brand(e, from_reg)}
         if embedded and from_reg and from_reg not in embedded:
             out.append(Finding("SND-003", Category.SENDER, Severity.MEDIUM,
                                "Display name contains a different address or domain",

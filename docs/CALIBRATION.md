@@ -419,3 +419,21 @@ placeholders (the redaction address) were ignored. Families:
 generalise rather than memorise. Two accepted legitimate hits remain by decision (a genuine payment-declined and a
 genuine refund-approved template). Much of what is still missed is gambling, dating and marketing spam rather than
 credential phishing; the next gains need sender and link evidence, or lookups, more than wording.
+
+## Round 23: real promotional mail (rules 1.6.0-rc12)
+1,705 messages from the user's own Gmail "Promotions" export, analysed on the user's machine (never uploaded, not
+stored). False alarms: **242 (14.2%) -> 38 (2.2%)**, none High. Causes:
+* **Link text naming the sender's own site** (151): "samsung.com" linking through Samsung's email platform, "cisco.com"
+  through cisconetspace.com, "zoom.com" to zoom.us. In ~250 link-text mismatches in the phishing and spam sets this
+  pattern appeared 5 times. New URL-019 (low, 3) replaces URL-001 (high, 25) when the text names the sender's own
+  domain or the same name with another ending, **and** the destination is ordinary: a raw IP, shortener, free host
+  or abuse-prone ending stays URL-001. Accepted cost: a spoofed bank email whose text and From both show the bank's
+  domain and whose link goes to an ordinary-looking domain is now weaker (one such sample in the phishing sets).
+* **Gmail AMP bodies** (`text/x-amp-html` beside the HTML in multipart/alternative) were recorded as unnamed HTML
+  attachments (ATT-008, 23). They are now read as body HTML.
+* **The brand's own mailing domain in the display name** ("Academia.edu" from academia-mail.com, "MQL5.community" from
+  mql5.com, 45): accepted when the names are equal or differ only by a mailing suffix (-mail, -news, mailer...);
+  "paypal-security-alert" still counts.
+* Residual (38): 33 from one company using two domains for From and Reply-To (a genuine mismatch, kept), and five
+  edge cases (related-brand link text, "right away", a Google product signing "The Stitch team").
+* Other sets unchanged: phishing_pot untouched half missed 51.4% (+5 messages), legitimate sets 5/1,584.
