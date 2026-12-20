@@ -100,7 +100,7 @@ def test_legacy_white_bgcolor_still_hides_white_text():
 def test_hidden_link_or_long_hidden_text_is_medium():
     _, out, _ = analyse(html_mail('<span style="color:#fff">real instructions at https://pay.evil.example/x</span>'))
     assert by_id(out.findings, "CNT-010")[0].severity.value == "medium"
-    _, out, _ = analyse(html_mail('<p style="font-size:0">' + "harmless filler words " * 20 + "</p>"))
+    _, out, _ = analyse(html_mail('<p style="font-size:0">' + "harmless filler words " * 40 + "</p>"))   # 760 readable
     assert by_id(out.findings, "CNT-010")[0].severity.value == "medium"
 
 
@@ -348,3 +348,42 @@ def test_font_size_units_are_converted_before_judging_tiny_text(size, hidden):
     found = [i for i in html_hidden_text(f'<p style="font-size:{size}">Visible headline text here</p>')
              if i["technique"].startswith("font-size")]
     assert bool(found) == hidden
+
+
+# ------------------------------------------------ round 19: real transactional templates (MIT-licensed packs)
+SPACER = "\u200c\u200b\u200d\u200e\u200f\ufeff " * 80
+
+
+def test_white_default_text_on_a_wrapper_does_not_hide_sections_with_their_own_colour():
+    html = ('<div style="background-color:#ffffff;color:#ffffff">'
+            '<div style="background-color:#141341"><h1>Your refund is on the way</h1></div>'
+            '<div><p style="color:#222222">Hi Jordan, your refund request has been approved.</p></div>'
+            '<div><p>Hidden in the white wrapper</p></div></div>')
+    found = {i["text"] for i in html_hidden_text(html) if i["technique"] == "white text"}
+    assert found == {"Hidden in the white wrapper"}
+
+
+def test_spacer_padding_after_a_preview_line_is_not_hidden_content():
+    html = f'<div style="display:none">Your refund has been approved. {SPACER}</div><div style="display:none">{SPACER}</div><p>Hi</p>'
+    items = html_hidden_text(html)
+    assert len(items) == 1 and items[0]["chars"] == len("Yourrefundhasbeenapproved.")
+    _, out, _ = analyse(html_mail(html))
+    assert by_id(out.findings, "CNT-010")[0].severity.value == "info"
+    assert by_id(out.findings, "CNT-011")[0].severity.value == "info"        # spacers split no words
+
+
+@pytest.mark.parametrize("length,severity", [(350, "info"), (599, "info"), (600, "medium"), (900, "medium")])
+def test_long_hidden_text_threshold_is_measured_not_guessed(length, severity):
+    """'length' counts readable characters (spaces and invisible padding are not counted)."""
+    words, text = "Your free trial ends soon ".split(), ""
+    while len(text.replace(" ", "")) < length:
+        text += words[len(text.split()) % len(words)] + " "
+    while len(text.replace(" ", "")) > length:
+        text = text[:-1].rstrip()
+    _, out, _ = analyse(html_mail(f'<div style="display:none">{text}</div><p>Hello</p>'))
+    assert by_id(out.findings, "CNT-010")[0].severity.value == severity
+
+
+def test_invisible_characters_inside_words_still_count():
+    _, out, _ = analyse(html_mail("<p>Please verify your pa\u200bss\u200bword and acc\u200bount det\u200bails</p>"))
+    assert by_id(out.findings, "CNT-011")[0].severity.value == "medium"

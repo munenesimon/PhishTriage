@@ -313,3 +313,27 @@ Before: all 11 reported "hidden text" and the password-reset template was Medium
   share it, so sender and link evidence decide.
 * Measurements: templates 0/11, Airflow list 0/483, Enron 0/350 Medium or High; spam/phishing corpus unchanged
   (Medium or High: 80/287 and 797/1,268). Corpus baseline: `benign_legit_password_reset` 14 -> 0.
+
+## Round 19: transactional templates (rules 1.6.0-rc9)
+Two more MIT-licensed packs, wrapped in neutral headers (HTML and wording rules only): usewaypoint
+responsive-transactional-email-templates (34: password reset, one-time code, payment declined, refund, payout,
+withdrawal, delivery, receipts...) and mailgun transactional-email-templates (3 templates, source and inlined).
+Waypoint before: 5/34 Medium, and CNT-010 and CNT-011 on all 34. After: 1/34 Medium; Mailgun 0/6. Causes:
+* **Preview padding**: after the preview line, ~80 repetitions of zero-width "spacer" characters stop inboxes from
+  showing body text. They were counted as hidden text (378-702 "characters") and as invisible characters. Hidden
+  length now counts readable characters only, spacer-only blocks are ignored, and invisible characters that split no
+  words are info (words split by them still count: medium at 3+).
+* **White default text on the outer wrapper**: one template sets white text on a white wrapper and gives every inner
+  section its own colour or a dark background; the whole message was "white text". White text is now judged on the
+  nearest colour and the nearest background, like backgrounds in round 11.
+* **Long-hidden threshold 200 -> 600 readable characters**: legitimate preview lines reached ~350; 95% of spam with
+  hidden text hides 560+ (typically ~12,000). Cost on the public corpus: 7 of 1,555 unwanted emails moved from
+  Medium (16) to Low (14) because their only extra points were this padding; all 7 are storage/token lures whose
+  wording the content rules do not yet cover (planned).
+* Still Medium: Waypoint's genuine "payment declined" (CNT-002 "update your payment information" 14 + CNT-003 "to
+  avoid service disruption" 6 = 20). Its wording is the same as a phishing email's; see the open question below.
+* Measurements: Waypoint 1/34, Mailgun 0/6, EmailOctopus 0/11, Airflow 0/483, Enron 0/350 Medium or High; corpus
+  Medium or High 78/287 and 792/1,268.
+
+**Open question (needs a decision)**: should wording alone ever reach Medium? A genuine payment-declined notice and
+its phishing copy read the same; only sender and link evidence separate them.

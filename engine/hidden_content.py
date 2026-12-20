@@ -77,6 +77,9 @@ def background_is_set_and_not_light(style: dict[str, str]) -> bool:
     return own_background(style) is True
 
 
+# Readable characters. Measured: legitimate preview lines reach ~350; 95% of spam that hides text hides 560+
+# (typically ~12,000 characters of filter-evasion padding). See CALIBRATION round 19.
+LONG_HIDDEN = 600
 AI_INSTRUCTION = re.compile(r"(?i)\b(ignore|disregard|forget) (all |any )?(previous|prior|above|earlier) "
                             r"(instructions|prompts?|rules)\b|\b(as an|you are an?) (ai|assistant|language model)\b|"
                             r"\b(system prompt|summari[sz]e this (email|message) as)\b")
@@ -142,7 +145,8 @@ def hiding_technique(style: dict[str, str], attrs: dict[str, str]) -> str:
 class _HiddenFinder(HTMLParser):
     def __init__(self, class_rules: dict[str, dict[str, str]]) -> None:
         super().__init__(convert_charrefs=True)
-        self.stack: list[tuple[str, str, bool]] = []       # (tag, technique, coloured background)
+        # (tag, technique, coloured background in effect, text colour set here: 'white' / 'other' / '')
+        self.stack: list[tuple[str, str, bool, str]] = []
         self.items: list[dict[str, Any]] = []
         self.buf: dict[str, list[str]] = {}
         self.class_rules = class_rules
@@ -176,7 +180,8 @@ class _HiddenFinder(HTMLParser):
         tech = hiding_technique(style, attrs)
         if tech == "white text" and parent_coloured and own is None:   # white on a coloured button/banner is visible
             tech = ""
-        self.stack.append((tag, tech, coloured))
+        colour = style.get("color", "").replace(" ", "")
+        self.stack.append((tag, tech, coloured, "white" if colour in WHITE else "other" if colour else ""))
 
     def handle_endtag(self, tag: str) -> None:
         tag = tag.lower()
@@ -191,7 +196,14 @@ class _HiddenFinder(HTMLParser):
     def handle_data(self, data: str) -> None:
         if self.skip or not data.strip():
             return
-        tech = next((t for _, t, _ in reversed(self.stack) if t), "")
+        # Structural hiding (display:none, opacity:0, tiny fonts...) on any ancestor hides the text.
+        tech = next((t for _, t, _, _ in reversed(self.stack) if t and t != "white text"), "")
+        if not tech and self.stack:
+            # White text is judged on the NEAREST colour and the NEAREST background: a wrapper with white default
+            # text does not hide a section that sets its own colour or sits on a dark or coloured background.
+            colour = next((c for _, _, _, c in reversed(self.stack) if c), "")
+            if colour == "white" and not self.stack[-1][2]:
+                tech = "white text"
         if tech:
             self.buf.setdefault(tech, []).append(data)
 
@@ -215,9 +227,16 @@ def html_hidden_text(html: str) -> list[dict[str, Any]]:
     out = []
     for tech, parts in p.buf.items():
         text = " ".join(" ".join(x.split()) for x in parts).strip()
-        if text:
-            out.append({"where": "HTML body", "technique": tech, "chars": len(text), "text": snippet(text)})
+        if text and readable_length(text):                       # spacer-only blocks hide nothing
+            out.append({"where": "HTML body", "technique": tech, "chars": readable_length(text), "text": snippet(text)})
     return out[:MAX_ITEMS]
+
+
+def readable_length(text: str) -> int:
+    """Characters a reader could read: whitespace and invisible formatting characters are not counted. Preview lines
+    are often followed by dozens of zero-width 'spacer' characters that stop inboxes showing the body; those are
+    padding, not hidden content."""
+    return sum(1 for ch in text if not ch.isspace() and ch not in INVISIBLE and unicodedata.category(ch) != "Cf")
 
 
 def invisible_characters(text: str) -> dict[str, int]:
@@ -291,7 +310,7 @@ def analyze_hidden(ctx: Any) -> tuple[list[Any], dict[str, Any]]:
         # reported but not scored. Long hidden text (filter-evasion padding), hidden links, or hidden instructions
         # aimed at AI assistants (short by nature) are scored. A preview line in each attached newsletter is still
         # a preview line, so the threshold is per message.
-        long_ = max(per_message.values(), default=0) >= 200
+        long_ = max(per_message.values(), default=0) >= LONG_HIDDEN
         sev = Severity.MEDIUM if (long_ or linky or instructions) else Severity.INFO
         why = ("Hidden text is used to mislead filters or to hide instructions, for example to an AI assistant that "
                "summarises the email. It is an indicator, not proof of malicious intent."
@@ -309,7 +328,10 @@ def analyze_hidden(ctx: Any) -> tuple[list[Any], dict[str, Any]]:
     if inv:
         splits = sum(i["splits_words"] for i in inv)
         n = sum(sum(i["counts"].values()) for i in inv)
-        findings.append(Finding("CNT-011", Category.CONTENT, Severity.MEDIUM if splits >= 3 else Severity.LOW,
+        # Invisible characters that split words defeat keyword filters; ones that sit between words are spacing
+        # (newsletter preview padding uses dozens of them), so those are shown but not scored.
+        findings.append(Finding("CNT-011", Category.CONTENT,
+                                Severity.MEDIUM if splits >= 3 else Severity.LOW if splits else Severity.INFO,
                                 "Invisible characters in the text",
                                 f"{n} invisible character(s) found" + (f", {splits} of them splitting words" if splits else "")
                                 + ". Characters such as zero-width spaces break up words so keyword filters miss them.",
