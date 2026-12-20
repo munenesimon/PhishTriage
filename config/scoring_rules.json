@@ -1,5 +1,5 @@
 {
-  "version": "1.6.0-rc12",
+  "version": "1.6.0-rc13",
   "status": "calibrated against tests/fixtures/labelled_corpus (see docs/CALIBRATION.md); re-run tools/corpus_eval after any change",
   "detection": {
     "domain": {
@@ -9,7 +9,10 @@
       "long_label_min_length": 9,
       "long_label_edit_distance": 2,
       "brand_owned_domains": ["onmicrosoft.com", "sharepoint.com", "office.net", "googlemail.com",
-                              "googleusercontent.com", "paypalobjects.com", "amazonses.com", "licdn.com", "fbcdn.net"],
+                              "googleusercontent.com", "paypalobjects.com", "amazonses.com", "licdn.com", "fbcdn.net",
+                              "stripecdn.com", "stripe-images.s3.amazonaws.com", "media-amazon.com",
+                              "images-amazon.com", "ssl-images-amazon.com", "cdn-apple.com", "s-microsoft.com",
+                              "google-analytics.com"],
       "free_tenant_domains": ["onmicrosoft.com", "firebaseapp.com", "web.app", "appspot.com", "herokuapp.com",
                               "netlify.app", "vercel.app", "pages.dev", "glitch.me", "onrender.com", "azurewebsites.net"],
       "free_webmail_domains": ["gmail.com", "googlemail.com", "hotmail.com", "outlook.com", "live.com", "msn.com",

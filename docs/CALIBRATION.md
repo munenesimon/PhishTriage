@@ -437,3 +437,18 @@ stored). False alarms: **242 (14.2%) -> 38 (2.2%)**, none High. Causes:
 * Residual (38): 33 from one company using two domains for From and Reply-To (a genuine mismatch, kept), and five
   edge cases (related-brand link text, "right away", a Google product signing "The Stitch team").
 * Other sets unchanged: phishing_pot untouched half missed 51.4% (+5 messages), legitimate sets 5/1,584.
+
+## Round 24: real transactional mail (rules 1.6.0-rc13)
+41 receipts and account notices from the user's Gmail "Transactional" export, analysed on the user's machine (never
+uploaded, not stored). False alarms: **3 (7.3%, one High) -> 1 (2.4%)**.
+* **Brand image servers under another name** were called "unrelated domains" (LKD-004): Stripe receipts load images
+  from stripecdn.com and the stripe-images S3 bucket. The same error gave genuine Amazon mail 14 points for its own
+  logo on m.media-amazon.com. Added to `brand_owned_domains`: stripecdn.com, stripe-images.s3.amazonaws.com,
+  media-amazon.com, images-amazon.com, ssl-images-amazon.com, cdn-apple.com, s-microsoft.com, google-analytics.com.
+* Accepted cost: 9 phishing/spam samples (of 85 with LKD-004) fall to Low. Their only domain evidence was the false
+  "unrelated domain" claim about the real brand's image server; their display names do not name the brand, so no
+  sender rule applies. Brand names in other hosts (google-mail.sytes.net, icloud.<other>.de) still count in full.
+  A general "images only" downgrade was tried and rejected: it also weakened those genuine lookalikes.
+* Residual (1): a genuine failed-payment notice asking to update billing information, with its link on the company's
+  other domain. Wording alone may reach Medium (see the wording decision above).
+* Promotions unchanged at 2.2%; Airflow and Enron unchanged at 0%.
