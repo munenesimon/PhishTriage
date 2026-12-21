@@ -5,7 +5,7 @@ Four factors, each only ever LOWERS a result's weight (never below what the prov
   * attribution: an IP found only in Received hops that your trusted receiving system did not write is something the
     message CLAIMS relayed it; its reputation is real, its link to this message is not established
   * age: a cached answer counts less the older it is
-Configured in config/scoring_rules.json -> scoring.ti_weighting; off unless "enabled" is true.
+Configured in config/scoring_rules.json -> scoring.ti_weighting (enabled from rules 1.6.0-rc14; calibration round 26).
 """
 from __future__ import annotations
 
@@ -27,8 +27,8 @@ def consensus(o: dict[str, Any], cfg: dict[str, Any]) -> tuple[float, str]:
     d = o.get("details") or {}
     if o.get("provider") == "virustotal" and isinstance(d.get("malicious"), int):
         mal, sus, eng = d["malicious"], d.get("suspicious") or 0, d.get("engines") or 0
-        f = _band(mal, cfg.get("virustotal_malicious_engines", [[5, 1.0], [2, 0.6], [1, 0.3]]),
-                  cfg.get("virustotal_suspicious_only", 0.3))
+        f = _band(mal, cfg.get("virustotal_malicious_engines", [[5, 1.0], [2, 0.8], [1, 0.5]]),
+                  cfg.get("virustotal_suspicious_only", 0.5))
         return f, f"{mal} malicious, {sus} suspicious" + (f" of {eng} engines" if eng else "") + f" x{f:g}"
     if o.get("provider") == "abuseipdb" and isinstance(o.get("confidence"), (int, float)):
         f = _band(o["confidence"], cfg.get("abuseipdb_score", [[75, 1.0], [50, 0.6], [25, 0.3]]), 0.0)

@@ -472,3 +472,29 @@ built into 4,502 test emails (one per template per language, synthetic headers, 
   10 gains 4 + 4 phishing samples with no legitimate cost here; 15 makes every genuine suspension notice Medium on
   wording alone. Limits: template text with synthetic headers, not delivered mail; two apps; no marketing mail.
 * Coverage gap noted, not fixed: Spanish informal "tu cuenta" (Mastodon's register) is not matched; only "su cuenta".
+
+## Round 26: threat-intelligence weighting (rules 1.6.0-rc14; local detection unchanged)
+Prompted by a review of one enriched investigation: an AbuseIPDB score of 28/100, VirusTotal "1 malicious, 1
+suspicious" and a VirusTotal "0 malicious, 2 suspicious" each counted the same as a strong result; an IP from an
+untrusted Received hop counted in full while the header finding about the same hop was halved; cached answers counted
+the same at any age. Measured with `enrich_eval --save` and re-scored offline (same answers, no new lookups) on 65
+emails: 30 of the user's own promotions (legitimate), 15 phishing samples missed locally, 20 phishing samples caught.
+* Providers: VirusTotal flagged 26, OTX 4, AbuseIPDB 0. Two or more providers agreed on 1 email of 65. On the missed
+  phishing 8 of 9 hits were new evidence (nothing local pointed at the indicator); on the promotions 6 of 9 confirmed a
+  weak local finding (link-tracking domains).
+* 9 of 30 legitimate promotions got a provider flag (mostly VirusTotal "suspicious" on marketing infrastructure); the
+  indicator-role weighting kept each below 6 points, so none reached Medium either way.
+
+  | Weighting | Promotions Medium+ | Missed phish caught | Caught phish Medium+ / High |
+  | --- | --- | --- | --- |
+  | Unweighted (rc13) | 0 / 30 | 7 / 15 | 20 / 8 |
+  | First proposal (VT 2-4 engines x0.6, 1 or suspicious-only x0.3) | 0 | 6 | 20 / 7 |
+  | **Adopted** (VT x0.8 and x0.5) | **0** | **7** | **20 / 8** |
+  | VT consensus off | 0 | 7 | 20 / 8 |
+
+Adopted in `scoring.ti_weighting` (factors only lower a result): VirusTotal 5+ malicious engines x1.0, 2-4 x0.8, 1 or
+only "suspicious" x0.5, ratio kept in the evidence; AbuseIPDB 75+ x1.0, 50-74 x0.6, 25-49 x0.3, below 25 not counted;
+an IP only in Received hops not written by a trusted receiving system x0.5; answers up to 1 day old x1.0, 7 days x0.75,
+30 days x0.5, older x0.25. The reviewed investigation's lookups add about 8 points instead of 22.5. The score is now
+labelled "(capped)" when the evidence exceeded 100, with a note that it is not a probability. The sample is small;
+re-run `tools.ti_compare` as more runs are saved.

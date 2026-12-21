@@ -28,12 +28,13 @@ def abuse(conf, value="93.99.104.210"):
             "details": {}}
 
 
-def test_off_by_default_changes_nothing():
-    assert load_rules()["scoring"]["ti_weighting"]["enabled"] is False
-    assert weigh(vt(1, 1), "relay", load_rules()["scoring"]["ti_weighting"], set(), NOW) == (1.0, "")
+def test_switched_off_changes_nothing():
+    off = load_rules()["scoring"]["ti_weighting"] | {"enabled": False}
+    assert load_rules()["scoring"]["ti_weighting"]["enabled"] is True          # on from rules rc14 (round 26)
+    assert weigh(vt(1, 1), "relay", off, set(), NOW) == (1.0, "")
 
 
-@pytest.mark.parametrize("mal,sus,expect", [(12, 3, 1.0), (5, 0, 1.0), (3, 1, 0.6), (1, 1, 0.3), (0, 2, 0.3)])
+@pytest.mark.parametrize("mal,sus,expect", [(12, 3, 1.0), (5, 0, 1.0), (3, 1, 0.8), (1, 1, 0.5), (0, 2, 0.5)])
 def test_virustotal_counts_by_engine_consensus(mal, sus, expect):
     f, note = consensus(vt(mal, sus), CFG)
     assert f == expect and f"{mal} malicious, {sus} suspicious of 92 engines" in note
@@ -66,10 +67,10 @@ def test_trusted_relay_ips_follow_the_trusted_receiving_system():
 
 def test_the_cocanda_case_adds_far_less_under_the_proposed_weighting():
     """The reviewed investigation: VT pashter.com 0+2 suspicious (21 h old), IP: AbuseIPDB 28/100 and VT 1+1, from
-    an untrusted Received hop. Today these add 10 + 10 + 2.5 points; proposed, about 3 + 1.5 + 0.4."""
-    rules = load_rules()
-    on = copy.deepcopy(rules)
-    on["scoring"]["ti_weighting"]["enabled"] = True
+    an untrusted Received hop. Unweighted (before rc14) they added 10 + 10 + 2.5 points; weighted, about 5 + 2.5 + 0.4."""
+    on = load_rules()
+    rules = copy.deepcopy(on)
+    rules["scoring"]["ti_weighting"]["enabled"] = False
     obs = [vt(0, 2, itype="domain", value="pashter.com", hours=21), abuse(28), vt(1, 1)]
     roles = {("domain", "pashter.com"): "reply_to", ("ip", "93.99.104.210"): "relay"}
 
@@ -77,7 +78,7 @@ def test_the_cocanda_case_adds_far_less_under_the_proposed_weighting():
         found = observations_to_findings(obs, roles, {"cfg": r["scoring"]["ti_weighting"], "trusted_ips": set(), "at": NOW})
         return sum(c["counted_points"] for c in score(found, r)["contributions"])
     today, proposed = ti_points(rules), ti_points(on)
-    assert today == pytest.approx(22.5) and proposed < 6
+    assert today == pytest.approx(22.5) and 7 < proposed < 9
     f = observations_to_findings(obs[2:], roles, {"cfg": on["scoring"]["ti_weighting"], "trusted_ips": set(), "at": NOW})[0]
     assert f.evidence["engines_total"] == 92 and f.evidence["engines_malicious"] == 1
     note = score([f], on)["contributions"][0]["note"]

@@ -126,15 +126,16 @@ says nothing about one sender: brand-owned and free-tenant domains, link shorten
 local scoring. Measured on 15 locally missed phishing samples: with IPs first and 4 lookups each, 2 were caught; with
 12 lookups each (domains reached VirusTotal), 9 (60%).
 
-## Weighting how strongly a result counts (proposed, off by default)
+## Weighting how strongly a result counts (on from rules 1.6.0-rc14)
 `scoring.ti_weighting` in `config/scoring_rules.json` can lower a provider result's weight; it never raises it:
-* **Consensus**: VirusTotal by engines calling it malicious (5+ x1.0, 2-4 x0.6, 1 or only "suspicious" x0.3; the
+* **Consensus**: VirusTotal by engines calling it malicious (5+ x1.0, 2-4 x0.8, 1 or only "suspicious" x0.5; the
   ratio, e.g. "1 malicious, 1 suspicious of 92 engines", is kept in the evidence); AbuseIPDB by its own score
   (75+ x1.0, 50-74 x0.6, 25-49 x0.3, below 25 not counted).
 * **Attribution**: an IP found only in Received hops your trusted receiving system did not write x0.5. Its
   reputation is real; that it relayed this message is only claimed by the message.
 * **Age**: up to 1 day x1.0, 7 days x0.75, 30 days x0.5, older x0.25.
 
-It stays off until measured: `tools/enrich_eval.py --save RUN.json` keeps every answer, and
+Measured before it was switched on (CALIBRATION round 26): `tools/enrich_eval.py --save RUN.json` keeps every answer, and
 `python -m tools.ti_compare RUN.json ...` re-scores saved runs offline under today's and the proposed weighting, with
-per-provider hit counts and whether each hit was new evidence or confirmed a local finding.
+per-provider hit counts and whether each hit was new evidence or confirmed a local finding. Set `"enabled": false`
+to compare against unweighted scoring.

@@ -504,7 +504,11 @@ def render_verdict(report: dict) -> None:
     verdict_card(a)
     results = report.get("provider_results") or []
     c1, c2, c3 = st.columns(3)
-    c1.metric("Risk score", f"{a['risk_score']} / 100")
+    capped = (a.get("uncapped_score") or 0) > a["risk_score"]
+    c1.metric("Risk score", f"{a['risk_score']} / 100" + (" (capped)" if capped else ""),
+              help="A total of evidence points, capped at 100. It is not a probability: 100 does not mean "
+                   "'certainly malicious', only that the evidence filled the scale."
+                   + (f" Before the caps the evidence added up to {a['uncapped_score']:g}." if capped else ""))
     c2.metric("Confidence", a["confidence"].capitalize(),
               help="How complete and trustworthy the evidence is, not how dangerous the message is.")
     c3.metric("External lookups", f"{len(results)} results" if results else "Not run",
