@@ -32,7 +32,7 @@ from engine.dkim_check import dkim_available
 from engine.ip_intelligence import GeoIP, clean_path, geo_text, locate_all, row_network, row_place
 from engine.indicator_roles import ORDER, url_class, url_label
 from engine.ingest import UPLOAD_TYPES
-from engine.pipeline import BatchResult, IngestError, analyze_eml, analyze_paste, analyze_upload
+from engine.pipeline import BatchResult, IngestError, analyze_eml, analyze_paste, analyze_upload, rewrite_report_file
 from engine.risk_scoring import score_text
 from engine.scanners import ClamAV, ScannerError, load_yara_rules
 from engine.watchlist import build_watchlist
@@ -162,6 +162,13 @@ def render_authentication(report: dict) -> None:
 
 def render_exports(report: dict, settings: Settings, repo: Repository) -> None:
     ref = report["investigation"]["reference"]
+    problems = report["investigation"].get("file_problems") or []
+    for p in problems:
+        st.warning(p)                                         # constant wording plus an OS error name
+    if any(p.startswith("The JSON report file") for p in problems):
+        if st.button("Write the report file again", icon=":material/refresh:", key="rewrite_json"):
+            ok, msg = rewrite_report_file(repo, settings, ref)
+            (st.success if ok else st.error)(msg)
     st.caption("Exports are saved under your data directory and removed when you delete the investigation.")
     kinds = {
         "pdf": ("PDF report (indicators defanged)", lambda: export_pdf(repo, settings, ref)),
@@ -580,6 +587,8 @@ def render_report(report: dict, settings: Settings, repo: Repository) -> None:
             f"From:    {', '.join(x['address'] for x in top['from']) or '(none)'}")
     if msg["incomplete"]:
         st.warning("Parsing limits were reached: analysis is incomplete and the result is treated as unknown where appropriate.")
+    if inv.get("file_problems"):
+        st.warning("The investigation is saved, but some of its files could not be written. See the Export tab.")
     render_verdict(report)
 
     tabs = st.tabs(["Findings", "Score details", "Message", "Links & files", "Lookups", "Export"])

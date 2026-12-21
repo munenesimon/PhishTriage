@@ -141,6 +141,20 @@ The worker has no code that makes network calls, but no operating-system network
 or limit becomes a `partial` result and an `INS-009` finding: unknown, not clean. Attachment bytes are never written to
 disk or stored.
 
+## Failure handling
+
+The database row is the record of an investigation; files are copies.
+
+| Failure | What happens |
+|---|---|
+| JSON report or original copy cannot be written (disk full, permissions, locked folder) | Investigation saved; the reason is shown on the report and in Export, with **Write the report file again** |
+| Database save fails | Nothing is kept half-saved: files already written for it are removed and the error is shown |
+| A provider is unreachable, times out or fails | Its lookups are errors (unknown, never clean); other providers continue; the local assessment stands |
+| A provider's rate limit or daily quota runs out | That provider stops for the job and its remaining lookups are marked skipped; the job ends as partial |
+| Lookups cancelled, or the app closes mid-job | Results so far are kept; an interrupted job is retried on restart, then marked failed |
+| Malformed or hostile message structure | Analysed with notes, or rejected with a readable message; fuzzed in `tests/test_failure_paths.py` |
+| Attachment cannot be extracted, or inspection times out or is refused for lack of isolation | Marked partial or not inspected (INS-009), never clean; the investigation is saved |
+
 ## Network use (all opt-in)
 
 | Feature | Sends | Control |

@@ -344,6 +344,15 @@ class Repository:
                               evidence_ref=f.evidence_ref, evidence_status=f.evidence_status.value,
                               evidence_json=json.dumps(f.evidence, ensure_ascii=False), signal_group=f.signal_group))
 
+    def set_report_file(self, reference: str, path: str | None, report: dict[str, Any]) -> None:
+        """Record a (re)written JSON report file and the report as stored."""
+        with self.sessions() as s, s.begin():
+            inv = s.scalar(select(Investigation).where(Investigation.reference == reference))
+            if inv is None:
+                raise KeyError(reference)
+            inv.json_report_path = path
+            inv.parsed_json = json.dumps(report, ensure_ascii=False)
+
     def get_report_by_id(self, investigation_id: int) -> dict[str, Any] | None:
         with self.sessions() as s:
             inv = s.get(Investigation, investigation_id)

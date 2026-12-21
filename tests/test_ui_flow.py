@@ -16,6 +16,8 @@ def test_verdict_comes_before_the_tabs(app_url):  # noqa: F811
     url, browser, eml = app_url
     page = browser.new_page(viewport={"width": 1280, "height": 1600})
     _analyse(page, url, eml)
+    page.get_by_text("Risk score", exact=True).first.wait_for(timeout=20000)   # the page draws in several passes
+    page.get_by_text("Confidence", exact=True).first.wait_for(timeout=20000)
     text = page.inner_text("[data-testid='stMain']")
     assert re.search(r"(High|Medium|Low) risk|Inconclusive", text)
     assert text.index("What to do now") < text.index("Score details") if "What to do now" in text else True

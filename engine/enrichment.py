@@ -1,6 +1,7 @@
 """Fold provider observations into an investigation and re-score it."""
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Any
@@ -16,6 +17,8 @@ from engine.watchlist import build_watchlist
 from integrations.findings import observations_to_findings
 from integrations.ti_weighting import trusted_relay_ips
 from reports.report_generator import write_json_report
+
+log = logging.getLogger(__name__)
 
 
 def facts_from_report(report: dict[str, Any]) -> SimpleNamespace:
@@ -51,5 +54,8 @@ def reassess(repo: Repository, settings: Settings, investigation_id: int, rules:
                            assessment["confidence"])
     path = settings.json_reports_dir / f"{report['investigation']['reference']}.json"
     if path.exists():
-        write_json_report(report, settings.json_reports_dir, report["investigation"]["reference"])
+        try:
+            write_json_report(report, settings.json_reports_dir, report["investigation"]["reference"])
+        except OSError:                     # the database already holds the new assessment; the file is a copy
+            log.warning("Report file for %s not refreshed after lookups", report["investigation"]["reference"])
     return assessment

@@ -37,7 +37,7 @@ class InvestigationResult:
     reference: str
     investigation_id: int
     report: dict[str, Any]
-    json_report_path: Path
+    json_report_path: Path | None                 # None when the file could not be written (the row is kept)
     parsed: ParsedMessage
 
 
@@ -85,13 +85,19 @@ def analyze_eml(
     reference = new_reference()
 
     written: list[Path] = []
+    file_problems: list[str] = []
     try:
         eml_path: Path | None = None
         if settings.retain_original_eml:            # keep what the analyst provided (e.g. the .msg itself)
             data, suffix = evidence or (parsed.raw, ".eml")
-            eml_path = settings.evidence_dir / f"{reference}{suffix}"
-            eml_path.write_bytes(data)
-            written.append(eml_path)
+            try:
+                eml_path = settings.evidence_dir / f"{reference}{suffix}"
+                eml_path.write_bytes(data)
+                written.append(eml_path)
+            except OSError as exc:                  # the analysis is still worth keeping without the copy
+                eml_path = None
+                file_problems.append(f"The original message copy could not be saved ({_why(exc)}).")
+                log.warning("Original copy for %s not written: %s", reference, _why(exc))
 
         report = build_report(parsed, findings, reference=reference, source_filename=filename,
                               rules_version=rules_version, assessment=assessment,
@@ -107,12 +113,20 @@ def analyze_eml(
                 log.exception("Offline GeoIP annotation failed; continuing without it")
             finally:
                 geo.close()
-        json_path = write_json_report(report, settings.json_reports_dir, reference)   # 6: report
-        written.append(json_path)
+        json_path: Path | None = None
+        try:                                # 6: report file. The database row below is the record of truth: if the
+            json_path = write_json_report(report, settings.json_reports_dir, reference)   # file cannot be written
+            written.append(json_path)       # (disk full, permissions, a locked folder) the investigation is kept
+        except OSError as exc:
+            file_problems.append(f"The JSON report file could not be written ({_why(exc)}). The investigation is "
+                                 "saved; write the file again from the Export tab.")
+            log.warning("JSON report for %s not written: %s", reference, _why(exc))
+        if file_problems:
+            report["investigation"]["file_problems"] = file_problems
 
         inv_id = repo.save(
             parsed, findings, reference=reference, source_filename=filename, rules_version=rules_version,
-            report_dict=report, json_report_path=str(json_path),
+            report_dict=report, json_report_path=str(json_path) if json_path else None,
             original_eml_path=str(eml_path) if eml_path else None,
             risk_band=assessment["risk_band"], confidence=assessment["confidence"],
             risk_score=assessment["risk_score"],
@@ -125,6 +139,32 @@ def analyze_eml(
     log.info("Investigation %s saved (sha256=%s, band=%s, incomplete=%s)", reference, parsed.sha256[:12],
              assessment["risk_band"], parsed.incomplete)
     return InvestigationResult(reference, inv_id, report, json_path, parsed)
+
+
+def rewrite_report_file(repo: Repository, settings: Settings, reference: str) -> tuple[bool, str]:
+    """Write the JSON report file again from the stored investigation (after a failed write). Never raises."""
+    report = repo.get_by_reference(reference)
+    if report is None:
+        return False, "That investigation no longer exists."
+    inv = report["investigation"]
+    for k in ("id", "created_at"):                     # row metadata added on read, not part of the report
+        inv.pop(k, None)
+    problems = [p for p in inv.get("file_problems", []) if not p.startswith("The JSON report file")]
+    if problems:
+        inv["file_problems"] = problems
+    else:
+        inv.pop("file_problems", None)
+    try:
+        path = write_json_report(report, settings.json_reports_dir, reference)
+    except OSError as exc:
+        return False, f"The file still could not be written ({_why(exc)})."
+    repo.set_report_file(reference, str(path), report)
+    return True, f"Report file written: {path.name}"
+
+
+def _why(exc: OSError) -> str:
+    """A short, safe reason: the error type and the OS message, never a full path."""
+    return f"{type(exc).__name__}: {exc.strerror}" if getattr(exc, "strerror", None) else type(exc).__name__
 
 
 @dataclass
