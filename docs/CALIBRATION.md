@@ -533,3 +533,33 @@ construction. Run offline with `tools.batch_eval`, no lookups.
   script or event-handler markup in message content; no check of S/MIME structure (unsigned content before a signed
   part, content hidden by HTML/CSS); the address in a skipped broken first header is not checked. These samples are all
   malicious, so any change needs the false-alarm check on the legitimate sets (rounds 23 to 25) first.
+
+## Round 28: text-only public corpora (measurement only, rules unchanged at 1.6.0-rc14)
+[rokibulroni/Phishing-Email-Dataset](https://github.com/rokibulroni/Phishing-Email-Dataset) (README badge CC BY-SA 4.0,
+no licence file; the rows come from older public corpora; kept outside the repository) holds CSV rows, not emails:
+sender, receiver, date, subject, plain-text body, label. Each row was rebuilt as a minimal plain-text `.eml` (From, To,
+Date, Subject, body), so there are no Received, authentication, Reply-To or HTML headers, and most links were lost
+(192 of 1,565 Nazario phishing bodies still contain a URL). This measures the wording rules and the From display-name
+checks only. "Label 1" is mostly spam, which PhishTriage does not try to catch. 81,984 messages, none refused or
+crashed. Offline, no lookups.
+
+| Set | Messages | Medium or High | Main rules |
+| --- | --- | --- | --- |
+| Legitimate: CEAS 2008 | 17,312 | 3.34% (20 High) | SND-003 384, URL-017 139, SND-013 79 |
+| Legitimate: SpamAssassin | 4,091 | 2.08% | URL-017 180, URL-011 39, SND-013 38 |
+| Legitimate: Enron | 15,791 | 0.22% | SND-006 35, CNT-001 25 |
+| Legitimate: Ling-Spam | 2,401 | 0.04% | |
+| **All legitimate** | **39,595** | **1.77%** | |
+| Phishing: Nazario (links mostly stripped) | 1,565 | 32.8% (63 High) | SND-003 207, SND-004 174, CNT-003 167 |
+| Short phishing texts (gift cards, job offers, mailbox notices) | 189 | 0.5% | |
+| Advance-fee fraud (Nigerian) | 3,332 | 2.8% | CNT-003 69, CNT-002 51, CNT-007 46 |
+| Spam: CEAS / Enron / Ling / SpamAssassin | 37,994 | 0.1% to 6.1% | |
+
+* **False alarms, legitimate:** 391 of 699 are SND-003 alone (display name shows a domain different from the sending
+  domain, 18 points), mostly a brand name sent through a bulk-mail provider or a ticket system ("NBC11.com" from
+  nbclocal.com, "... (via RT)" from perl.org). 105 are SND-013 alone. These are 2008-era messages without the
+  authentication headers that would show the provider signing for the brand; on the user's own current promotions
+  (round 23) the false-alarm rate is 2.2%.
+* **Gaps recorded, not changed while detection is frozen:** short business-email-compromise requests (gift cards,
+  "are you available", payroll changes) and advance-fee fraud wording are almost never flagged; with no links or
+  attachments, wording is their only local signal.

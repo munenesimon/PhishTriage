@@ -62,6 +62,9 @@ them. Parked questions, to be measured against the legitimate sets before any ch
 * Link text naming another site while the link goes to the sender's own domain.
 * From EPVME: script or event-handler markup in message content; S/MIME structure tricks; checking the address in a
   skipped broken first header.
+* From the text-only corpora (CALIBRATION.md round 28): wording for business-email-compromise requests (gift cards,
+  "are you available", payroll changes) and advance-fee fraud, both almost never flagged; SND-003 alone reaching
+  Medium on a brand name sent through a bulk-mail provider (391 of 39,595 legitimate 2008-era messages).
 
 ## Decisions
 * Migrations: small built-in runner (idempotent steps) instead of Alembic.
