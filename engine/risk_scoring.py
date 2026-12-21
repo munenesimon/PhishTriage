@@ -71,6 +71,7 @@ def score(findings: Iterable[Finding], rules: dict[str, Any]) -> dict[str, Any]:
                     "rule_id": f.rule_id, "evidence_ref": f.evidence_ref, "category": f.category.value,
                     "weight": raw, "counted_points": round(counted, 2), "group": key if not key.startswith("_solo") else None,
                     "note": reason, "evidence_status": f.evidence_status.value,
+                    "title": f.title,      # its own title: two findings can share rule and evidence (two providers)
                 })
             cat_raw[f.category.value] += counted
 

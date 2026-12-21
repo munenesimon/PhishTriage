@@ -507,7 +507,7 @@ def render_verdict(report: dict) -> None:
     top = sorted(a.get("contributions", []), key=lambda c: -c.get("after_caps", c["counted_points"]))[:3]
     if top:
         st.markdown("**Main reasons**")
-        st.text("\n".join("\u2022 " + titles.get((c["rule_id"], c["evidence_ref"]), c["rule_id"]) for c in top))
+        st.text("\n".join("\u2022 " + (c.get("title") or titles.get((c["rule_id"], c["evidence_ref"]), c["rule_id"])) for c in top))
     actions = a.get("recommended_actions") or []
     if actions:
         st.markdown("**What to do now**")
@@ -558,7 +558,7 @@ def render_score_detail(report: dict) -> None:
     st.markdown("**Score contributions** (every point is traceable to a finding)")
     titles = {(f["rule_id"], f["evidence_ref"]): f["title"] for f in report.get("findings", [])}
     url_by_ref = {x["ref"]: x["url"] for x in report["message"]["urls"]}
-    show_table([{"rule": c["rule_id"], "finding": titles.get((c["rule_id"], c["evidence_ref"]), ""),
+    show_table([{"rule": c["rule_id"], "finding": c.get("title") or titles.get((c["rule_id"], c["evidence_ref"]), ""),
                  "evidence": defang(c["evidence_ref"] + (" " + url_by_ref[c["evidence_ref"]]
                                                          if c["evidence_ref"] in url_by_ref else "")),
                  "weight": c["weight"], "counted": c["counted_points"],

@@ -125,7 +125,7 @@ def build_pdf(report: dict[str, Any], path: Path, *, raw_indicators: bool = Fals
             rows = [_hdr(["Rule", "Finding and evidence", "Weight", "Counted", "After caps", "How it was counted"], st)]
             for c in a["contributions"][:40]:
                 rows.append([safe(c["rule_id"]),
-                             safe(titles.get((c["rule_id"], c["evidence_ref"]), ""), 120) + "<br/>" + ind(c["evidence_ref"])
+                             safe(c.get("title") or titles.get((c["rule_id"], c["evidence_ref"]), ""), 120) + "<br/>" + ind(c["evidence_ref"])
                              + (" " + ind(url_by_ref[c["evidence_ref"]]) if c["evidence_ref"] in url_by_ref else ""),
                              f"{c['weight']:g}", f"{c['counted_points']:g}", f"{c.get('after_caps', c['counted_points']):g}",
                              safe(c.get("note", "")) or "-"])
