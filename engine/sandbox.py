@@ -44,6 +44,24 @@ def minimal_env() -> dict[str, str]:
     return env
 
 
+def worker_python() -> tuple[str, list[str]]:
+    """The interpreter to start, and extra package folders for it.
+
+    On Windows a venv's python.exe is a launcher that starts the real interpreter as a SECOND process, which the
+    Job Object's one-process limit (rightly) forbids. So the worker is started with the base interpreter directly and
+    given the venv's site-packages explicitly (the worker runs with -I, which ignores PYTHONPATH)."""
+    import site
+    in_venv = sys.prefix != sys.base_prefix
+    exe = getattr(sys, "_base_executable", "") if IS_WINDOWS and in_venv else ""
+    if not exe or not Path(exe).is_file():
+        return sys.executable, []
+    try:
+        paths = [p for p in site.getsitepackages() if Path(p).is_dir()]
+    except AttributeError:
+        paths = []
+    return exe, paths
+
+
 @dataclass
 class WorkerRun:
     status: str                         # ok | timeout | failed
@@ -255,8 +273,10 @@ def confirmed(sandbox: dict[str, Any]) -> tuple[bool, str]:
 def run_worker(task: str, request: dict[str, Any], data: bytes, *, timeout: float, memory_bytes: int = 1_500_000_000,
                cmd: list[str] | None = None, require_isolation: bool = True, max_output: int = MAX_OUTPUT) -> WorkerRun:
     """Run one task in a locked-down worker. Never raises. `cmd` replaces the worker command (tests only)."""
-    req = json.dumps({"task": task, "request": request, "memory_bytes": memory_bytes, "cpu_seconds": int(timeout) + 5})
-    argv = cmd or [sys.executable, "-I", "-B", str(WORKER), req]
+    exe, paths = worker_python()
+    req = json.dumps({"task": task, "request": request, "memory_bytes": memory_bytes, "cpu_seconds": int(timeout) + 5,
+                      "paths": paths})
+    argv = cmd or [exe, "-I", "-B", str(WORKER), req]
     job = None
     try:
         with tempfile.TemporaryDirectory(prefix="phishtriage-worker-") as workdir:

@@ -100,6 +100,9 @@ def main() -> int:
             _emit({}, {"status": "failed", "notes": ["Unknown task."]})
             return 0
         sys.path.insert(0, ROOT)
+        for i, extra in enumerate(msg.get("paths") or []):   # the venv's packages first (see worker_python)
+            if isinstance(extra, str):
+                sys.path.insert(1 + i, extra)
         from engine.sandbox import IS_WINDOWS, in_job_windows, lockdown
         sandbox = lockdown(int(msg.get("cpu_seconds", 25)), int(msg.get("memory_bytes", 1_500_000_000)))
         data = sys.stdin.buffer.read(MAX_INPUT[task] + 1)          # the parent assigns the job before writing this

@@ -14,6 +14,7 @@ from config.user_config import UserConfig
 from database.repository import Repository
 from engine.attachment_inspector import InspectLimits, extract_iocs, inspect_archive
 from engine.inspect_runner import minimal_env, run_in_process, run_isolated, validate_result
+from engine.sandbox import worker_python
 from engine.inspection import inspect_message, inspection_findings
 from engine.pipeline import analyze_eml
 from tests.builders import make
@@ -208,7 +209,7 @@ def test_isolated_run_matches_in_process_result():
 
 def test_hung_inspector_is_killed_at_the_timeout():
     t = time.time()
-    r = run_isolated(b"x", "x", InspectLimits(timeout_seconds=1.0), cmd=[sys.executable, "-c", "import time; time.sleep(60)"])
+    r = run_isolated(b"x", "x", InspectLimits(timeout_seconds=1.0), cmd=[worker_python()[0], "-c", "import time; time.sleep(60)"])
     assert r["status"] == "timeout" and time.time() - t < 8
 
 
@@ -221,7 +222,7 @@ def test_hung_inspector_is_killed_at_the_timeout():
     ("print('{\"sandbox\": {\"platform\": \"posix\", \"rlimits\": {}}, \"result\": {}}')", "not confirmed"),
 ])
 def test_misbehaving_worker_output_is_rejected(code, expect):
-    r = run_isolated(b"x", "x", cmd=[sys.executable, "-c", code])
+    r = run_isolated(b"x", "x", cmd=[worker_python()[0], "-c", code])
     assert r["status"] == "failed" and expect in r["notes"][0]
 
 

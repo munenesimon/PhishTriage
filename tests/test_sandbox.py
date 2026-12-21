@@ -8,7 +8,9 @@ import pytest
 
 from engine import sandbox
 from engine.msg_reader import MsgError, convert_msg_isolated
-from engine.sandbox import confirmed, job_limits, run_worker
+from engine.sandbox import confirmed, job_limits, run_worker, worker_python
+
+PY = worker_python()[0]          # on Windows venvs: the real interpreter, not the launcher
 from engine.scanners import _yara_result, yara_scan_isolated
 
 WIN = os.name == "nt"
@@ -52,7 +54,7 @@ def test_worker_reports_its_lockdown_and_refuses_unknown_tasks():
 
 
 def test_output_without_an_isolation_report_is_discarded():
-    run = run_worker("inspect", {}, b"x", timeout=30, cmd=[sys.executable, "-c", "print('{\"result\": {\"status\": \"inspected\"}}')"])
+    run = run_worker("inspect", {}, b"x", timeout=30, cmd=[PY, "-c", "print('{\"result\": {\"status\": \"inspected\"}}')"])
     assert run.status == "failed" and "not confirmed" in run.note
 
 
@@ -60,7 +62,7 @@ def test_msg_conversion_runs_isolated_and_failures_are_safe_messages():
     with pytest.raises(MsgError, match="not an Outlook"):
         convert_msg_isolated(b"definitely not ole")
     with pytest.raises(MsgError, match="could not be opened safely"):
-        convert_msg_isolated(b"x", cmd=[sys.executable, "-c", "import sys; sys.exit(9)"])
+        convert_msg_isolated(b"x", cmd=[PY, "-c", "import sys; sys.exit(9)"])
 
 
 def test_yara_runs_isolated_and_its_answer_is_rebuilt_with_bounds():
@@ -106,3 +108,13 @@ def test_windows_job_kills_the_worker_when_closed():
 def test_posix_worker_cannot_write_files(tmp_path):
     run = run_worker("selftest", {"probe_dir": str(tmp_path), "allocate_bytes": 0}, b"", timeout=30)
     assert run.status == "ok" and run.output["write_user_folder"].startswith("blocked")
+
+
+def test_worker_python_is_the_real_interpreter_on_windows_venvs(monkeypatch, tmp_path):
+    fake = tmp_path / "python.exe"
+    fake.write_bytes(b"")
+    monkeypatch.setattr(sandbox, "IS_WINDOWS", True)
+    monkeypatch.setattr(sys, "_base_executable", str(fake), raising=False)
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / "venv"))
+    exe, paths = worker_python()
+    assert exe == str(fake) and isinstance(paths, list)
