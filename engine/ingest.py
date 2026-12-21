@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from engine.email_parser import IngestError, Limits
-from engine.msg_reader import MsgError, convert_msg, is_ole
+from engine.msg_reader import MsgError, convert_msg_isolated, is_ole
 
 FORMAT_LABELS = {"eml": "Email file (.eml)", "msg": "Outlook message (.msg)", "emlx": "Apple Mail message (.emlx)",
                  "mbox": "Mailbox (mbox)", "pasted": "Pasted message source"}
@@ -109,7 +109,7 @@ def unpack(data: bytes, filename: str, limits: Limits | None = None) -> Unpacked
         if len(data) > limits.max_eml_bytes:
             raise IngestError(f"The Outlook file is larger than the {limits.max_eml_bytes // (1024 * 1024)} MB limit.")
         try:
-            res = convert_msg(data)
+            res = convert_msg_isolated(data)           # parsed in the locked-down worker
         except MsgError as exc:
             raise IngestError(str(exc)) from exc
         notes = ["Converted from Outlook's own format: this is not the exact message that travelled, so DKIM "

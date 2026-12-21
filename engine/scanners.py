@@ -17,6 +17,7 @@ import hashlib
 import os
 import re
 import shutil
+import struct
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -49,8 +50,9 @@ class ClamAV:
     """`command` is the scanner and any fixed arguments, e.g. ["clamscan"] or ["clamdscan", "--fdpass"]."""
 
     def __init__(self, command: list[str], timeout: float = CLAMAV_TIMEOUT,
-                 runner: Callable[..., subprocess.CompletedProcess] = subprocess.run) -> None:
-        self.command, self.timeout, self.run = list(command), timeout, runner
+                 runner: Callable[..., subprocess.CompletedProcess] | None = None) -> None:
+        from engine.sandbox import run_jailed                 # Windows: Job Object limits; elsewhere subprocess.run
+        self.command, self.timeout, self.run = list(command), timeout, runner or run_jailed
 
     @classmethod
     def locate(cls, configured: str = "") -> "ClamAV | None":
@@ -156,7 +158,41 @@ def load_yara_rules(folder: str) -> tuple[Any, int]:
     return _YARA_CACHE[key], len(files)
 
 
+def rules_blob(rules: Any) -> bytes:
+    """Compiled rules as bytes, so the locked-down worker can load them without reading the rule files."""
+    import io
+    buf = io.BytesIO()
+    rules.save(file=buf)
+    return buf.getvalue()
+
+
+def _yara_result(raw: Any) -> dict[str, Any]:
+    """Rebuild a worker's YARA answer from a whitelist with bounded sizes (its output is untrusted)."""
+    if not isinstance(raw, dict) or raw.get("status") not in ("matched", "no_match", "unavailable"):
+        return {"status": "unavailable", "matches": [], "note": "Not scanned: the isolated scanner gave an unexpected answer."}
+    matches = []
+    for m in (raw.get("matches") if isinstance(raw.get("matches"), list) else [])[:20]:
+        if isinstance(m, dict):
+            sev = m.get("severity") if m.get("severity") in SEVERITIES else "medium"
+            matches.append({"rule": _clip(m.get("rule", ""), 80), "tags": [_clip(t, 40) for t in (m.get("tags") or [])[:10]
+                                                                            if isinstance(m.get("tags"), list)],
+                            "severity": sev, "description": _clip(m.get("description", ""), 200)})
+    status = "matched" if matches else ("unavailable" if raw["status"] == "unavailable" else "no_match")
+    return {"status": status, "matches": matches, "note": _clip(raw.get("note", ""), 200)}
+
+
+def yara_scan_isolated(blob: bytes, data: bytes, cmd: list[str] | None = None) -> dict[str, Any]:
+    """Scan in the locked-down worker (engine/sandbox.py): libyara never sees attachment bytes in this process."""
+    from engine.sandbox import run_worker
+    run = run_worker("yara", {"timeout": YARA_TIMEOUT}, struct.pack(">Q", len(blob)) + blob + data[:MAX_SCAN_BYTES],
+                     timeout=YARA_TIMEOUT + 20, memory_bytes=2_000_000_000, cmd=cmd, max_output=200_000)
+    if run.status != "ok":
+        return {"status": "unavailable", "matches": [], "note": "Not scanned: " + _clip(run.note, 160)}
+    return _yara_result(run.output)
+
+
 def yara_scan(rules: Any, data: bytes) -> dict[str, Any]:
+    """In-process scan (tests, and only when isolation is switched off)."""
     import yara
     try:
         matches = rules.match(data=data[:MAX_SCAN_BYTES], timeout=YARA_TIMEOUT)
@@ -176,7 +212,7 @@ def yara_scan(rules: Any, data: bytes) -> dict[str, Any]:
 # --------------------------------------------------------------------------------------------- orchestration
 def run_scanners(targets: list[ScanTarget], *, clamav: ClamAV | None, clamav_wanted: bool,
                  yara_rules: Any | None, yara_wanted: bool, yara_error: str = "",
-                 clamav_error: str = "") -> tuple[list[Finding], dict[str, Any]]:
+                 clamav_error: str = "", isolate: bool = True) -> tuple[list[Finding], dict[str, Any]]:
     """Scan each target with each wanted scanner. Returns (findings, report section)."""
     findings: list[Finding] = []
     section: dict[str, Any] = {}
@@ -199,8 +235,9 @@ def run_scanners(targets: list[ScanTarget], *, clamav: ClamAV | None, clamav_wan
         if yara_rules is None:
             sec.update(status="unavailable", note=yara_error or "No YARA rules are configured.")
         else:
+            blob = rules_blob(yara_rules) if isolate else b""
             for t in targets:
-                r = yara_scan(yara_rules, t.data)
+                r = yara_scan_isolated(blob, t.data) if isolate else yara_scan(yara_rules, t.data)
                 sec["results"].append({"ref": t.ref, "name": _clip(t.name, 120), **r})
                 for m in r["matches"]:
                     findings.append(Finding(
@@ -222,7 +259,7 @@ def run_scanners(targets: list[ScanTarget], *, clamav: ClamAV | None, clamav_wan
     return findings, section
 
 
-def scan_message(parsed: Any, user: Any) -> tuple[list[Finding], dict[str, Any]]:
+def scan_message(parsed: Any, user: Any, isolate: bool = True) -> tuple[list[Finding], dict[str, Any]]:
     """Run the scanners the user switched on against the message's attachments (bytes kept in memory)."""
     want_av, want_yara = bool(user.scanners.get("clamav")), bool(user.scanners.get("yara"))
     if not (want_av or want_yara):
@@ -244,7 +281,7 @@ def scan_message(parsed: Any, user: Any) -> tuple[list[Finding], dict[str, Any]]
     f1, s1 = run_scanners(av_targets, clamav=clam, clamav_wanted=want_av, yara_rules=None, yara_wanted=False,
                           clamav_error=clam_err)
     f2, s2 = run_scanners(targets, clamav=None, clamav_wanted=False, yara_rules=rules, yara_wanted=want_yara,
-                          yara_error=yara_err)
+                          yara_error=yara_err, isolate=isolate)
     unavailable = [f for f in f1 + f2 if f.rule_id == "SCN-001"]
     findings = [f for f in f1 + f2 if f.rule_id != "SCN-001"]
     if unavailable:                                  # one combined note, not one per scanner

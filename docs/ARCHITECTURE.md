@@ -122,15 +122,17 @@ The labelled corpus (`tests/fixtures/labelled_corpus`, built by `tools/build_cor
 5. **Provider responses are untrusted.** Adapters normalise them into `Observation` records; a missing record means
    unknown, never clean.
 
-## Isolation of attachment inspection
+## Isolation of untrusted parsing
 
-`inspection.py` sends each eligible attachment (PDF, ZIP, Office) to `inspect_runner.run_isolated`, which starts
-`inspect_worker.py` as a separate Python process:
-* `python -I` (ignores environment variables and user site-packages), a minimal environment with no keys, tokens or
-  proxy settings, an empty working directory, and the attachment passed on stdin;
-* a hard timeout of 20 s from the parent and an 8 s cooperative budget inside the worker;
-* on Linux and macOS, resource limits on CPU, memory and file size (zero, so it cannot write files). Windows has the
-  timeout and the inspector's own limits, but no memory cap yet;
+Attachment inspection (PDF, ZIP, Office), YARA scanning and Outlook `.msg` conversion run in one locked-down worker
+(`sandbox.run_worker` starting `inspect_worker.py`); ClamAV runs in a Job Object on Windows. Full model, limits and
+the self-check: [`ISOLATION.md`](ISOLATION.md). In short:
+* `python -I -B` (ignores environment variables and user site-packages), a minimal environment with no keys, tokens or
+  proxy settings, an empty working directory, and the untrusted bytes passed on stdin;
+* Windows: a kill-on-close Job Object (memory and CPU caps, one process, no UI access) assigned before any byte is
+  sent, and the worker drops to Low integrity before reading; both must be confirmed or the output is discarded;
+* Linux and macOS: resource limits on CPU, memory and file size (zero, so it cannot write files);
+* a hard timeout of 20 s from the parent and an 8 s cooperative budget inside the inspector;
 * inside: at most 1,000 archive members, 20 MB decompressed per attachment, 2 MB per member, archives nested 2 deep,
   and compression ratios above 100 are never fully read. The PDF reader (`pdf_content.py`, written for this project with
   no third-party PDF library) adds limits on objects, decoded bytes, drawing operations, form nesting and pages.

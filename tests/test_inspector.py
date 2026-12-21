@@ -202,6 +202,7 @@ def test_corrupt_member_is_reported_not_fatal():
 def test_isolated_run_matches_in_process_result():
     z = zbytes([("a.txt", "see http://c2.evil.example/x"), ("p.jpg", MZ)])
     iso = run_isolated(z, "x.pdf")
+    assert iso.pop("isolation").startswith("separate process")
     assert iso == run_in_process(z, "x.pdf") and iso["status"] == "inspected"
 
 
@@ -216,7 +217,8 @@ def test_hung_inspector_is_killed_at_the_timeout():
     ("print('this is not json')", "unreadable"),
     ("print('x' * 5_000_000)", "too much data"),
     ("print('[1,2,3]')", "unexpected result"),
-    ("print('{\"status\": \"owned\"}')", "unexpected result"),
+    ("print('{\"status\": \"owned\"}')", "not confirmed"),             # no isolation report: discarded
+    ("print('{\"sandbox\": {\"platform\": \"posix\", \"rlimits\": {}}, \"result\": {}}')", "not confirmed"),
 ])
 def test_misbehaving_worker_output_is_rejected(code, expect):
     r = run_isolated(b"x", "x", cmd=[sys.executable, "-c", code])
@@ -241,13 +243,14 @@ def test_child_environment_carries_no_secrets(monkeypatch):
     monkeypatch.setenv("HTTPS_PROXY", "http://user:pw@proxy")
     env = minimal_env()
     assert not any("SECRET" in v or "pw@" in v for v in env.values())
-    assert set(env) <= {"SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "PATH", "TEMP", "TMP", "LANG", "LC_ALL", "PYTHONIOENCODING"}
+    assert set(env) <= {"SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "PATH", "TEMP", "TMP", "LANG", "LC_ALL", "PYTHONIOENCODING",
+                        "PYTHONDONTWRITEBYTECODE"}
 
 
 @pytest.mark.skipif(os.name != "posix", reason="OS resource limits are POSIX-only")
 def test_worker_cannot_create_files_on_posix(tmp_path):
-    code = (f"import sys; sys.path.insert(0, r'{ROOT}'); from engine.inspect_worker import apply_limits\n"
-            "applied = apply_limits(10, 2_000_000_000)\n"
+    code = (f"import sys; sys.path.insert(0, r'{ROOT}'); from engine.sandbox import apply_rlimits\n"
+            "applied = apply_rlimits(10, 2_000_000_000)\n"
             f"try:\n    open(r'{tmp_path / 'x.bin'}', 'wb').write(b'a' * 1000)\n    print('WROTE')\nexcept OSError:\n    print('BLOCKED')\n")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30)
     assert "BLOCKED" in out.stdout and not (tmp_path / "x.bin").exists() or (tmp_path / "x.bin").stat().st_size == 0

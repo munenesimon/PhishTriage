@@ -1,56 +1,123 @@
-"""Separate process that inspects ONE attachment held in memory.
+"""Locked-down worker for everything that parses untrusted bytes. See engine/sandbox.py for the isolation model.
 
-Run as:  python -I engine/inspect_worker.py '<json request>'   with the attachment bytes on stdin.
-Writes exactly one JSON document to stdout. Where the platform supports it (POSIX) the process is locked
-down before any attachment byte is parsed: CPU time, address space and file-size limits (so it cannot create or
-grow files). On Windows these OS limits are not available from the standard library; the parent still enforces a
-hard timeout, and the inspector enforces its own byte, member, ratio and depth limits.
+Run as:  python -I -B engine/inspect_worker.py '<json request>'   with the untrusted bytes on stdin.
+Order matters: lock down first (Low integrity on Windows, rlimits on POSIX), then read stdin, then (Windows) confirm
+the parent has put us in a Job Object; only then parse. Writes exactly one JSON document to stdout:
+{"sandbox": {...what was applied...}, "result": {...}}.
+
+Tasks: inspect (archives, Office files, PDFs), yara (scan with precompiled rules), msg (Outlook .msg to MIME),
+selftest (tools/sandbox_check.py: tries things the sandbox must prevent).
 """
+import base64
 import json
 import os
+import struct
 import sys
 
 sys.dont_write_bytecode = True
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MAX_INPUT = 12 * 1024 * 1024
+MAX_INPUT = {"inspect": 12 * 1024 * 1024, "msg": 26 * 1024 * 1024, "yara": 96 * 1024 * 1024, "selftest": 1024}
 
 
-def apply_limits(cpu_seconds: int, memory_bytes: int) -> dict:
-    """Best-effort OS limits. Returns what was applied (for tests and diagnostics)."""
-    applied = {}
+def _emit(sandbox, result):
+    sys.stdout.write(json.dumps({"sandbox": sandbox, "result": result}))
+
+
+def _task_inspect(req, data):
+    from engine.attachment_inspector import InspectLimits, inspect_archive
+    return inspect_archive(data, str(req.get("filename", "")), InspectLimits(**req["limits"]))
+
+
+def _task_yara(req, data):
+    import io
+    import yara
+    from engine.scanners import MAX_SCAN_BYTES, _clip, yara_severity
+    (n,) = struct.unpack(">Q", data[:8])
+    rules = yara.load(file=io.BytesIO(data[8:8 + n]))
+    target = data[8 + n:]
+    timeout = int(req.get("timeout", 10))
     try:
-        import resource
-    except ImportError:                                      # Windows
-        return applied
-    for name, value in (("RLIMIT_CORE", 0), ("RLIMIT_FSIZE", 0), ("RLIMIT_CPU", cpu_seconds), ("RLIMIT_AS", memory_bytes)):
+        matches = rules.match(data=target[:MAX_SCAN_BYTES], timeout=timeout)
+    except yara.TimeoutError:
+        return {"status": "unavailable", "matches": [], "note": f"YARA did not finish within {timeout} s"}
+    except yara.Error as exc:
+        return {"status": "unavailable", "matches": [], "note": f"YARA error: {_clip(exc, 160)}"}
+    out = []
+    for m in matches[:20]:
+        meta = m.meta if isinstance(m.meta, dict) else {}
+        out.append({"rule": _clip(m.rule, 80), "tags": [_clip(t, 40) for t in m.tags[:10]],
+                    "severity": yara_severity(meta), "description": _clip(meta.get("description", ""), 200)})
+    return {"status": "matched" if out else "no_match", "matches": out, "note": ""}
+
+
+def _task_msg(req, data):
+    from engine.msg_reader import MsgError, convert_msg
+    try:
+        r = convert_msg(data)
+    except MsgError as exc:
+        return {"error": str(exc)[:300]}
+    return {"raw_b64": base64.b64encode(r.raw).decode("ascii"), "notes": [str(n)[:300] for n in r.notes[:20]],
+            "has_transport_headers": bool(r.has_transport_headers), "partial": bool(r.partial)}
+
+
+def _task_selftest(req, data):
+    """Try what the sandbox must prevent and report each outcome (used by tools/sandbox_check.py)."""
+    out = {}
+    probe = os.path.join(str(req.get("probe_dir", ".")), "phishtriage-sandbox-probe.txt")
+    try:
+        with open(probe, "w") as fh:
+            fh.write("x")
+        out["write_user_folder"] = "ALLOWED"
         try:
-            res = getattr(resource, name)
-            resource.setrlimit(res, (value, value))
-            applied[name] = value
-        except (ValueError, OSError, AttributeError):
+            os.remove(probe)
+        except OSError:
             pass
-    return applied
+    except OSError as exc:
+        out["write_user_folder"] = f"blocked ({type(exc).__name__})"
+    try:
+        import subprocess
+        subprocess.run([sys.executable, "-c", "pass"], timeout=10, check=False)
+        out["start_program"] = "ALLOWED"
+    except Exception as exc:
+        out["start_program"] = f"blocked ({type(exc).__name__})"
+    try:
+        blob = bytearray(int(req.get("allocate_bytes", 0)))
+        out["allocate_over_limit"] = f"ALLOWED ({len(blob)} bytes)"
+    except MemoryError:
+        out["allocate_over_limit"] = "blocked (MemoryError)"
+    return out
+
+
+TASKS = {"inspect": _task_inspect, "yara": _task_yara, "msg": _task_msg, "selftest": _task_selftest}
 
 
 def main() -> int:
+    sandbox = {}
     try:
-        req = json.loads(sys.argv[1])
-        limits_d = req["limits"]
-        apply_limits(int(limits_d.get("timeout_seconds", 20)) + 5, int(req.get("memory_bytes", 1_500_000_000)))
-        data = sys.stdin.buffer.read(MAX_INPUT + 1)
-        if len(data) > MAX_INPUT:
-            print(json.dumps({"status": "failed", "notes": ["The attachment is too large to inspect."]}))
+        msg = json.loads(sys.argv[1])
+        task, req = msg["task"], msg.get("request") or {}
+        if task not in TASKS:
+            _emit({}, {"status": "failed", "notes": ["Unknown task."]})
             return 0
         sys.path.insert(0, ROOT)
-        from engine.attachment_inspector import InspectLimits, inspect_archive
-        result = inspect_archive(data, str(req.get("filename", "")), InspectLimits(**limits_d))
-        sys.stdout.write(json.dumps(result))
+        from engine.sandbox import IS_WINDOWS, in_job_windows, lockdown
+        sandbox = lockdown(int(msg.get("cpu_seconds", 25)), int(msg.get("memory_bytes", 1_500_000_000)))
+        data = sys.stdin.buffer.read(MAX_INPUT[task] + 1)          # the parent assigns the job before writing this
+        if IS_WINDOWS:
+            sandbox["job"] = in_job_windows()
+            if not sandbox["job"] or sandbox.get("integrity") != "low":
+                _emit(sandbox, {"status": "failed", "notes": ["Isolation was not in place; nothing was parsed."]})
+                return 0
+        if len(data) > MAX_INPUT[task]:
+            _emit(sandbox, {"status": "failed", "notes": ["The input is too large to process."]})
+            return 0
+        _emit(sandbox, TASKS[task](req, data))
         return 0
     except MemoryError:
-        print(json.dumps({"status": "failed", "notes": ["The inspector ran out of its memory allowance."]}))
+        _emit(sandbox, {"status": "failed", "notes": ["The worker ran out of its memory allowance."]})
         return 0
     except Exception as exc:
-        print(json.dumps({"status": "failed", "notes": [f"The inspector failed ({type(exc).__name__})."]}))
+        _emit(sandbox, {"status": "failed", "notes": [f"The worker failed ({type(exc).__name__})."]})
         return 0
 
 

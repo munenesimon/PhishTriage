@@ -6,8 +6,8 @@ Security notes
   st.markdown/st.write or unsafe_allow_html, so message content cannot inject markup.
   (Headings use only constants and values produced by this program, such as risk bands.)
 * Nothing is fetched or opened: URLs are displayed defanged. Optional DNS and threat-intelligence integrations can make
-  network requests only when explicitly enabled; the IP Locator and GeoIP lookups are offline. ZIP inspection runs in a
-  separate restricted process, which is not a full operating-system sandbox.
+  network requests only when explicitly enabled; the IP Locator and GeoIP lookups are offline. Attachment inspection,
+  YARA and Outlook .msg parsing run in an isolated worker (engine/sandbox.py; see docs/ISOLATION.md).
 """
 from __future__ import annotations
 
@@ -324,13 +324,15 @@ def render_inspection(report: dict) -> None:
     if not ins.get("enabled"):
         if any(a["detected_type"].startswith("zip") or a["detected_type"] == "pdf" for a in report["message"]["attachments"]):
             st.info("This message has a PDF or ZIP-type attachment. Contents inspection is off: turn it on in Settings and analyse "
-                    "the file again. Files are opened in memory in a separate restricted process; nothing is extracted, "
+                    "the file again. Files are opened in memory in an isolated process; nothing is extracted, "
                     "rendered or run.")
         return
     st.subheader("Attachment contents (static inspection)")
-    st.caption("Opened in memory in a separate restricted process. Nothing was extracted to disk or executed.")
+    st.caption("Opened in memory in an isolated process. Nothing was extracted to disk or executed.")
     for ref, r in ins["results"].items():
         st.text(f"{ref}  {r.get('filename', '')}: {r['status']}")
+        if r.get("isolation"):
+            st.caption("Isolation: " + md_escape(str(r["isolation"])))
         for n in r["notes"]:
             st.text(f"  note: {n}")
         arch = r.get("archive") or {}
@@ -866,8 +868,9 @@ def _settings_detection(settings: Settings, repo: Repository) -> None:
     if not dkim_available():
         st.text("dkimpy is not installed, so local DKIM verification is unavailable.")
     insp = st.checkbox("Inspect the contents of PDF and ZIP-type attachments", cfg.inspect_attachments,
-                       help="Reads PDFs, archives and Office files in a separate restricted process with time and size limits. "
-                            "Nothing is rendered or run. This is not a full OS sandbox. Applies to files you analyse from now on.")
+                       help="Reads PDFs, archives and Office files in an isolated process: on Windows a Job Object (memory, "
+                            "CPU, no other programs) at Low integrity (cannot write to your files). Nothing is rendered or "
+                            "run. Network access is not blocked. Check it with: python -m tools.sandbox_check")
     if dk and not dns:
         st.warning("Local DKIM verification only runs when DNS lookups are also allowed.")
     if st.button("Save analysis settings"):

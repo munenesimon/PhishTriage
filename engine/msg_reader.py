@@ -485,3 +485,28 @@ def convert_msg(data: bytes) -> MsgResult:
                         "export without them). Headers were rebuilt from the message properties, so there is no "
                         "Received chain or authentication result to check.")
     return MsgResult(raw=raw, notes=notes, has_transport_headers=had, partial=budget.partial)
+
+
+MAX_CONVERTED = 60 * 1024 * 1024
+
+
+def convert_msg_isolated(data: bytes, cmd: list[str] | None = None) -> MsgResult:
+    """convert_msg in the locked-down worker (engine/sandbox.py): olefile never parses the upload in this process.
+    Raises MsgError with a message that is safe to show."""
+    import base64
+    import binascii
+    from engine.sandbox import run_worker
+    run = run_worker("msg", {}, data, timeout=60, memory_bytes=1_500_000_000, cmd=cmd, max_output=100_000_000)
+    if run.status != "ok":
+        raise MsgError("The Outlook file could not be opened safely: " + run.note)
+    out = run.output if isinstance(run.output, dict) else {}
+    if isinstance(out.get("error"), str):
+        raise MsgError(out["error"][:300])
+    try:
+        raw = base64.b64decode(str(out.get("raw_b64", "")), validate=True)
+    except (binascii.Error, ValueError):
+        raise MsgError("The Outlook file could not be converted (unreadable result).") from None
+    if not raw or len(raw) > MAX_CONVERTED:
+        raise MsgError("The Outlook file could not be converted (empty or oversized result).")
+    notes = [str(n)[:300] for n in out.get("notes", [])[:20]] if isinstance(out.get("notes"), list) else []
+    return MsgResult(raw, notes, out.get("has_transport_headers") is True, out.get("partial") is True)

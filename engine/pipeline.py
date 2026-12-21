@@ -72,7 +72,7 @@ def analyze_eml(
         parsed.source = source
     analysis = run_local_analysis(AnalysisContext.build(parsed, user, rules, dns_txt))   # 3: analyse
     # Opt-in local ClamAV / YARA. Runs BEFORE inspection, which releases the attachment bytes when it is done.
-    scan_found, scanners = scan_message(parsed, user)
+    scan_found, scanners = scan_message(parsed, user, isolate=isolate_inspection)
     inspection = empty_inspection(False)
     inspection_found: list[Finding] = []
     if user.inspect_attachments:                                            # opt-in: contents of ZIP-type attachments

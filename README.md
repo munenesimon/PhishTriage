@@ -79,7 +79,8 @@ python -m tools.corpus_eval      # labelled corpus: bands, false positives/negat
 ## Layout
 
 See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the pipeline, trust boundaries, isolation, data storage and
-network policy, with a diagram.
+network policy, with a diagram, and [`docs/ISOLATION.md`](docs/ISOLATION.md) for how untrusted files are parsed in a
+locked-down process (check it on your computer with `python -m tools.sandbox_check`).
 
 `engine/` parsing, analysers, inspection and scoring, `database/` SQLAlchemy and repository,
 `reports/` JSON and PDF reports, `config/` settings, logging and rules file,

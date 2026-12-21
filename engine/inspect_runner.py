@@ -1,28 +1,23 @@
 """Run the inspector in a separate, restricted process and treat its output as untrusted data."""
 from __future__ import annotations
 
-import json
-import os
-import subprocess
-import sys
-import tempfile
 from dataclasses import asdict
-from pathlib import Path
 from typing import Any
 
 from engine.attachment_inspector import InspectLimits, inspect_archive
+from engine.sandbox import minimal_env, run_worker  # noqa: F401  (minimal_env re-exported for callers)
 
-WORKER = Path(__file__).with_name("inspect_worker.py")
 STATUSES = {"inspected", "partial", "failed", "timeout", "skipped"}
 MAX_OUTPUT = 4_000_000
-_ENV_KEEP = ("SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "PATH", "TEMP", "TMP", "LANG", "LC_ALL")
 
 
-def minimal_env() -> dict[str, str]:
-    """The child gets only what Python needs to start: no API keys, tokens or user variables."""
-    env = {k: os.environ[k] for k in _ENV_KEEP if k in os.environ}
-    env["PYTHONIOENCODING"] = "utf-8"
-    return env
+def describe(sandbox: dict[str, Any]) -> str:
+    """One line for the report: how the worker that read this file was isolated."""
+    if sandbox.get("platform") == "windows":
+        return "separate process in a Windows Job Object (memory, CPU and process limits) at Low integrity"
+    if sandbox.get("platform") == "posix":
+        return "separate process with OS limits (" + ", ".join(sorted(sandbox.get("rlimits") or {})) + ")"
+    return "separate process"
 
 
 def failed(status: str, note: str, limits: InspectLimits | None = None) -> dict[str, Any]:
@@ -112,26 +107,17 @@ def validate_result(raw: Any, limits: InspectLimits) -> dict[str, Any]:
 
 def run_isolated(data: bytes, filename: str, limits: InspectLimits | None = None, *,
                  cmd: list[str] | None = None) -> dict[str, Any]:
-    """Inspect in a child process with a hard timeout. Never raises."""
+    """Inspect in a locked-down worker (engine/sandbox.py) with a hard timeout. Never raises."""
     limits = limits or InspectLimits()
-    request = json.dumps({"filename": filename[:200], "limits": asdict(limits), "memory_bytes": 1_500_000_000})
-    argv = cmd or [sys.executable, "-I", str(WORKER), request]
-    try:
-        with tempfile.TemporaryDirectory(prefix="phishtriage-inspect-") as workdir:
-            cp = subprocess.run(argv, input=data, capture_output=True, timeout=limits.timeout_seconds, env=minimal_env(),
-                                cwd=workdir, check=False, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    except subprocess.TimeoutExpired:
+    run = run_worker("inspect", {"filename": filename[:200], "limits": asdict(limits)}, data,
+                     timeout=limits.timeout_seconds, memory_bytes=1_500_000_000, cmd=cmd, max_output=MAX_OUTPUT)
+    if run.status == "timeout":
         return failed("timeout", f"The inspection was stopped after {limits.timeout_seconds:g} seconds.", limits)
-    except OSError as exc:
-        return failed("failed", f"The inspection process could not be started ({type(exc).__name__}).", limits)
-    if cp.returncode != 0:
-        return failed("failed", f"The inspection process exited abnormally (code {cp.returncode}).", limits)
-    if len(cp.stdout) > MAX_OUTPUT:
-        return failed("failed", "The inspection process returned too much data.", limits)
-    try:
-        return validate_result(json.loads(cp.stdout.decode("utf-8", "replace")), limits)
-    except ValueError:
-        return failed("failed", "The inspection process returned unreadable output.", limits)
+    if run.status != "ok":
+        return failed("failed", "Not inspected: " + run.note[0].lower() + run.note[1:], limits)
+    result = validate_result(run.output, limits)
+    result["isolation"] = describe(run.sandbox)
+    return result
 
 
 def run_in_process(data: bytes, filename: str, limits: InspectLimits | None = None, **_: Any) -> dict[str, Any]:

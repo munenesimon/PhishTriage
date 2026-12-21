@@ -201,6 +201,7 @@ def test_new_fields_survive_the_isolated_process_and_its_output_whitelist():
     data = of.xlsx(cells=["x", of.b64(of.PS_PAYLOAD)], sheets=[("A", "visible"), ("B", "veryHidden")], macrosheet='EXEC("x")',
                    creator="Alex Example")
     iso = run_isolated(data, "book.xlsx")
+    iso.pop("isolation")
     assert iso == run_in_process(data, "book.xlsx")
     assert iso["office"]["very_hidden_sheets"] == ["B"] and iso["office"]["metadata"]["creator"] == "Alex Example"
     assert any(m.get("decoded") for m in iso["members"])
