@@ -12,6 +12,7 @@ Security notes
 from __future__ import annotations
 
 import html
+from collections import Counter
 import json
 import logging
 import os
@@ -790,31 +791,47 @@ RISK_MARK = {"high": "\U0001f534 high", "medium": "\U0001f7e0 medium", "low": "\
 
 def page_history(settings: Settings, repo: Repository) -> None:
     st.markdown("#### Past investigations")
+    total = repo.count()
+    if total == 0:
+        st.info("No investigations yet. Analyse a message and it will be listed here.")
+        if st.button("Analyse a message", type="primary", icon=":material/mail:"):
+            st.switch_page(PAGES["analyse"])
+        return
     c1, c2 = st.columns([3, 1])
     with c1:
-        term = st.text_input("Search (reference, subject, sender, hash, URL, domain, IP, attachment)")
+        term = st.text_input("Search", placeholder="reference, subject, sender, hash, URL, domain, IP or attachment name")
     with c2:
-        band = st.selectbox("Risk band", ["any", "high", "medium", "low", "inconclusive"])
+        band = st.selectbox("Risk", ["any", "high", "medium", "low", "inconclusive"])
     rows = [r for r in repo.list(term or None, limit=300) if band == "any" or r.risk_band == band]
-    st.text(f"{len(rows)} investigation(s) shown, {repo.count()} total")
+    counts = {b: sum(1 for r in rows if r.risk_band == b) for b in ("high", "medium", "low")}
+    st.caption(f"{len(rows)} shown of {total}  \u00b7  \U0001f534 {counts['high']} high  \u00b7  "
+               f"\U0001f7e0 {counts['medium']} medium  \u00b7  \U0001f7e2 {counts['low']} low")
     if not rows:
+        st.text("Nothing matches. Try a shorter search or another risk level.")
         return
+    seen = Counter(r.sha256 for r in rows)
     table = st.dataframe(
-        [{"reference": r.reference, "created": r.created_at.strftime("%Y-%m-%d %H:%M"), "subject": r.subject,
-          "from": r.from_address, "risk": RISK_MARK.get(r.risk_band or "", "\u26aa not assessed"), "score": r.risk_score,
-          "confidence": r.confidence or "-"} for r in rows],
-        hide_index=True, width="stretch", on_select="rerun", selection_mode="multi-row", key="history_table")
+        [{"risk": RISK_MARK.get(r.risk_band or "", "\u26aa not assessed"), "score": r.risk_score or 0,
+          "subject": r.subject, "from": r.from_address, "analysed": r.created_at.strftime("%Y-%m-%d %H:%M"),
+          "same email": f"{seen[r.sha256]}x" if seen[r.sha256] > 1 else "", "reference": r.reference}
+         for r in rows],
+        hide_index=True, width="stretch", on_select="rerun", selection_mode="multi-row", key="history_table",
+        column_config={
+            "score": st.column_config.ProgressColumn("score", min_value=0, max_value=100, format="%d"),
+            "same email": st.column_config.TextColumn("same email", help="This exact message was analysed more than "
+                                                     "once (identical file). Each analysis is kept separately."),
+        })
     chosen = [rows[i].reference for i in table.selection.rows]
-    c1, c2 = st.columns(2)
-    with c1:
-        if st.button("Open report", type="primary", icon=":material/open_in_new:", disabled=len(chosen) != 1,
-                     help="Select one row (tick its box) to open it."):
-            st.session_state.pop("batch", None)
-            st.session_state["current"] = chosen[0]
-            st.switch_page(PAGES["analyse"])
-    with c2:
-        confirm = st.checkbox(f"I understand: delete {len(chosen)} selected investigation(s) and their saved files", disabled=not chosen)
-        if chosen and confirm and st.button("Delete selected"):
+    st.caption("Tick a row to open it, or several to delete them.")
+    if st.button("Open report", type="primary", icon=":material/open_in_new:", disabled=len(chosen) != 1,
+                 help="Select one row (tick its box) to open it."):
+        st.session_state.pop("batch", None)
+        st.session_state["current"] = chosen[0]
+        st.switch_page(PAGES["analyse"])
+    with st.expander(f"Delete selected ({len(chosen)})", icon=":material/delete:"):
+        confirm = st.checkbox(f"I understand: delete {len(chosen)} selected investigation(s) and their saved files",
+                              disabled=not chosen)
+        if st.button("Delete selected", disabled=not (chosen and confirm)):
             show_deletion(repo.delete(chosen))
     if st.session_state.get("flash"):
         st.info(st.session_state.pop("flash"))
@@ -824,15 +841,17 @@ def lines(text: str) -> list[str]:
     return [l.strip().lower() for l in text.splitlines() if l.strip()]
 
 
-def page_settings(settings: Settings, repo: Repository) -> None:
+def _settings_about(settings: Settings, repo: Repository) -> None:
     st.text(f"PhishTriage {APP_VERSION}")
     show_text("Data directory (set PHISHTRIAGE_DATA_DIR to change)", str(settings.data_dir.resolve()))
     show_text("Original .eml retention", "ON" if settings.retain_original_eml else "OFF (default)")
     st.text(f"Limits: {settings.limits.max_eml_bytes // (1024 * 1024)} MB file, nesting depth "
             f"{settings.limits.max_nesting_depth}, {settings.limits.max_attachments} attachments")
 
-    st.divider()
-    st.subheader("Analysis settings")
+
+def _settings_detection(settings: Settings, repo: Repository) -> None:
+    st.caption("How messages are judged: which receiving systems you trust, your own domains, extra brands to watch, "
+               "and whether attachments are opened for inspection.")
     cfg = load_user_config(settings.data_dir)
     trusted = st.text_area("Trusted receiving systems (authserv-ids, one per line)", "\n".join(cfg.trusted_authserv_ids),
                            help="Authentication-Results headers are only treated as verified when they come from one of "
@@ -857,8 +876,8 @@ def page_settings(settings: Settings, repo: Repository) -> None:
         save_user_config(settings.data_dir, cfg)
         st.success("Saved. New investigations will use these settings.")
 
-    st.divider()
-    st.subheader("Local scanners (optional)")
+
+def _settings_scanners(settings: Settings, repo: Repository) -> None:
     st.caption("Scan attachments on this computer with ClamAV and your own YARA rules. Files stay in memory and are "
                "passed to ClamAV on its standard input; nothing is uploaded. A scanner that is missing or fails is "
                "reported as unknown, never as clean.")
@@ -895,8 +914,8 @@ def page_settings(settings: Settings, repo: Repository) -> None:
         except ScannerError as exc:
             st.error(str(exc))
 
-    st.divider()
-    st.subheader("Offline IP geolocation (optional)")
+
+def _settings_ip(settings: Settings, repo: Repository) -> None:
     st.caption("Point these at GeoLite2 .mmdb files you downloaded yourself under MaxMind's terms (they are not bundled). "
                "Lookups are local; nothing is sent anywhere. Results are shown as context only and never scored.")
     gcfg = load_user_config(settings.data_dir)
@@ -917,8 +936,9 @@ def page_settings(settings: Settings, repo: Repository) -> None:
                            + (f" (built {info['built']}, {info['age_days']} days ago" + ("; consider updating)" if info["stale"] else ")") if "built" in info else ""))
             else:
                 st.error(info["message"])
-    st.divider()
-    st.subheader("Threat-intelligence providers (optional)")
+
+
+def _settings_lookups(settings: Settings, repo: Repository) -> None:
     st.caption("Lookups are always opt-in per investigation and show exactly what will be sent. Free tiers and terms can "
                "change: check each provider's current terms. Your own key does not override a provider's restrictions.")
     store = secret_store(settings)
@@ -928,65 +948,70 @@ def page_settings(settings: Settings, repo: Repository) -> None:
     cfg = load_user_config(settings.data_dir)
     changed = False
     for name, cls in PROVIDER_CLASSES.items():
-        st.markdown(f"**{cls.display_name}**")
-        enabled = st.checkbox(f"Enable {cls.display_name}", cfg.providers_enabled.get(name, False), key=f"en_{name}")
-        if enabled != cfg.providers_enabled.get(name, False):
-            cfg.providers_enabled[name] = enabled
-            changed = True
-        if name == "virustotal":
-            st.caption("Lookups only: PhishTriage never uploads files or submits URLs to VirusTotal. The free public API "
-                       "allows 500 requests a day and 4 a minute and must not be used in commercial products or services.")
-            ack = st.checkbox("I have read VirusTotal's terms and my use is allowed under them",
-                              cfg.virustotal_terms_acknowledged, key="vt_terms")
-            if ack != cfg.virustotal_terms_acknowledged:
-                cfg.virustotal_terms_acknowledged = ack
+        with st.container(border=True):
+            with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+                st.markdown(f"**{cls.display_name}**", width="content")
+                st.badge("On" if cfg.providers_enabled.get(name, False) else "Off",
+                         color="green" if cfg.providers_enabled.get(name, False) else "gray")
+                st.badge("Key stored" if store.has(name) else "No key", color="blue" if store.has(name) else "gray")
+            enabled = st.checkbox(f"Enable {cls.display_name}", cfg.providers_enabled.get(name, False), key=f"en_{name}")
+            if enabled != cfg.providers_enabled.get(name, False):
+                cfg.providers_enabled[name] = enabled
                 changed = True
-        if name == "urlscan":
-            st.caption("Used only for full URLs you approve per investigation. An existing scan is reused when there is "
-                       "one; otherwise URLScan's browser visits the page.")
-            options = ["private", "unlisted", "public"]
-            vis = st.selectbox("Visibility of new scans", options, options.index(cfg.urlscan_visibility), key="us_vis",
-                               help="private: only you. unlisted: shared with URLScan's security partners. "
-                                    "public: anyone can find it, including the URL.")
-            if vis != "private":
-                st.warning("Non-private scans share the full URL (which may contain a personal token) with others.")
-            if vis != cfg.urlscan_visibility:
-                cfg.urlscan_visibility = vis
-                changed = True
-        st.text("API key: " + ("stored" if store.has(name) else "not set"))
-        st.text_input(f"{cls.display_name} API key", type="password", key=f"key_{name}", placeholder="paste key, then press Save key")
-        c1, c2, c3 = st.columns(3)
-        with c1:
-            st.button("Save key", key=f"save_key_{name}", on_click=_save_key, args=(name, settings))
-            flash = st.session_state.pop(f"flash_{name}", None)
-            if flash:
-                (st.success if flash[0] == "ok" else st.error)(flash[1])
-        with c2:
-            if st.button("Remove key", key=f"rm_key_{name}"):
-                try:
-                    store.delete(name)
-                    st.success("Key removed.")
-                except SecretStoreError as exc:
-                    st.error(str(exc))
-        with c3:
-            if st.button("Test key", key=f"test_key_{name}", help=cls.key_test_note):
-                try:
-                    key = store.get(name)
-                    if not key:
-                        st.error("Save a key first.")
-                    else:
-                        cls(key).validate_key()
-                        st.success("The provider accepted the key.")
-                except (ProviderError, SecretStoreError) as exc:
-                    st.error(str(exc))
+            if name == "virustotal":
+                st.caption("Lookups only: PhishTriage never uploads files or submits URLs to VirusTotal. The free public API "
+                           "allows 500 requests a day and 4 a minute and must not be used in commercial products or services.")
+                ack = st.checkbox("I have read VirusTotal's terms and my use is allowed under them",
+                                  cfg.virustotal_terms_acknowledged, key="vt_terms")
+                if ack != cfg.virustotal_terms_acknowledged:
+                    cfg.virustotal_terms_acknowledged = ack
+                    changed = True
+            if name == "urlscan":
+                st.caption("Used only for full URLs you approve per investigation. An existing scan is reused when there is "
+                           "one; otherwise URLScan's browser visits the page.")
+                options = ["private", "unlisted", "public"]
+                vis = st.selectbox("Visibility of new scans", options, options.index(cfg.urlscan_visibility), key="us_vis",
+                                   help="private: only you. unlisted: shared with URLScan's security partners. "
+                                        "public: anyone can find it, including the URL.")
+                if vis != "private":
+                    st.warning("Non-private scans share the full URL (which may contain a personal token) with others.")
+                if vis != cfg.urlscan_visibility:
+                    cfg.urlscan_visibility = vis
+                    changed = True
+            st.text_input(f"{cls.display_name} API key", type="password", key=f"key_{name}", placeholder="paste key, then press Save key")
+            c1, c2, c3, _ = st.columns([1, 1, 1, 3])
+            with c1:
+                st.button("Save key", key=f"save_key_{name}", on_click=_save_key, args=(name, settings))
+                flash = st.session_state.pop(f"flash_{name}", None)
+                if flash:
+                    (st.success if flash[0] == "ok" else st.error)(flash[1])
+            with c2:
+                if st.button("Remove key", key=f"rm_key_{name}"):
+                    try:
+                        store.delete(name)
+                        st.success("Key removed.")
+                    except SecretStoreError as exc:
+                        st.error(str(exc))
+            with c3:
+                if st.button("Test key", key=f"test_key_{name}", help=cls.key_test_note):
+                    try:
+                        key = store.get(name)
+                        if not key:
+                            st.error("Save a key first.")
+                        else:
+                            cls(key).validate_key()
+                            st.success("The provider accepted the key.")
+                    except (ProviderError, SecretStoreError) as exc:
+                        st.error(str(exc))
     if changed:
         save_user_config(settings.data_dir, cfg)
         st.success("Provider settings saved.")
     if st.button("Clear lookup cache", help="Forget saved provider answers so the next lookup asks the provider again."):
         st.success(f"Cleared {repo.clear_cache()} cached result(s).")
 
-    st.divider()
-    st.subheader("Storage and backup")
+
+def _settings_data(settings: Settings, repo: Repository) -> None:
+    st.markdown("**Backup and restore**")
     st.text("SQLite is not encrypted. Use full-disk encryption (BitLocker or LUKS).\n"
             "Deleting files is not guaranteed forensic erasure (SSD wear levelling, snapshots, backups).")
     name = st.text_input("Backup file name", value="phishtriage-backup.db")
@@ -1011,10 +1036,22 @@ def page_settings(settings: Settings, repo: Repository) -> None:
             finally:
                 tmp.unlink(missing_ok=True)
     st.divider()
-    st.caption("Delete everything")
+    st.markdown("**Delete everything**")
     typed = st.text_input("Type DELETE ALL to enable", key="delall")
     if st.button("Delete all investigations", disabled=typed != "DELETE ALL"):
         show_deletion(repo.delete_all())
+
+
+SETTINGS_TABS = [("Detection", _settings_detection), ("Scanners", _settings_scanners), ("Lookups", _settings_lookups),
+                 ("IP location", _settings_ip), ("Data", _settings_data), ("About", _settings_about)]
+
+
+def page_settings(settings: Settings, repo: Repository) -> None:
+    st.markdown("#### Settings")
+    st.caption("Everything here is optional. PhishTriage works fully offline with the defaults.")
+    for tab, (_, render) in zip(st.tabs([t for t, _ in SETTINGS_TABS]), SETTINGS_TABS):
+        with tab:
+            render(settings, repo)
 
 
 def page_ip_locator(settings: Settings, repo: Repository) -> None:
