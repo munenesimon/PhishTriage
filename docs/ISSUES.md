@@ -52,6 +52,17 @@ scoring/correlation, risk/confidence separation, PDF and redacted exports, resto
 * NOT PLANNED FOR NOW: a licence (maintainer's decision; the repository stays unlicensed).
 * OPEN: the message's own MIME parsing still runs in-process (bounded and fuzzed, not isolated).
 
+## Detection: frozen at the rc13 baseline
+Local detection rules stay as they are while the rest of Phase 8 is finished; lookup weighting (rc14) did not change
+them. Parked questions, to be measured against the legitimate sets before any change:
+* Should one medium finding alone reach Medium? EPVME (CALIBRATION.md round 27): all 4,432 Low results with SND-005
+  (two From headers) scored exactly 12, with nothing else counting.
+* A note for attachments mentioned in the text but missing.
+* Spanish informal "tu cuenta" in the account wording.
+* Link text naming another site while the link goes to the sender's own domain.
+* From EPVME: script or event-handler markup in message content; S/MIME structure tricks; checking the address in a
+  skipped broken first header.
+
 ## Decisions
 * Migrations: small built-in runner (idempotent steps) instead of Alembic.
 * Deletion: a file that cannot be removed keeps the row and reports the error; paths outside the data directory are never deleted. Exports named after the reference are deleted with the investigation.

@@ -153,6 +153,7 @@ The database row is the record of an investigation; files are copies.
 | A provider's rate limit or daily quota runs out | That provider stops for the job and its remaining lookups are marked skipped; the job ends as partial |
 | Lookups cancelled, or the app closes mid-job | Results so far are kept; an interrupted job is retried on restart, then marked failed |
 | Malformed or hostile message structure | Analysed with notes, or rejected with a readable message; fuzzed in `tests/test_failure_paths.py` |
+| First lines are a broken header (a header-injection trick) | Up to three such lines are skipped when a real header block follows; a parsing note quotes them, escaped. Anything else that is not mail is still refused |
 | Attachment cannot be extracted, or inspection times out or is refused for lack of isolation | Marked partial or not inspected (INS-009), never clean; the investigation is saved |
 
 ## Network use (all opt-in)

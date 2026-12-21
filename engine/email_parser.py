@@ -492,7 +492,23 @@ class _Parser:
             raise IngestError("The file could not be parsed as an email message.") from exc
 
         if not msg.keys():
-            raise IngestError("The file does not look like an email message (no headers were found).")
+            recovered = _skip_broken_leading_lines(self.raw)
+            if recovered is None:
+                raise IngestError("The file does not look like an email message (no headers were found).")
+            body, skipped = recovered
+            try:
+                msg = BytesParser(policy=policy.default).parsebytes(body)
+            except RecursionError as exc:
+                raise IngestError("The message structure is nested too deeply to parse safely.") from exc
+            except Exception as exc:  # parser bugs on hostile input must not crash the app
+                raise IngestError("The file could not be parsed as an email message.") from exc
+            if not msg.keys():
+                raise IngestError("The file does not look like an email message (no headers were found).")
+            shown = "; ".join(_printable(line) for line in skipped)
+            lines_word = "the first line was" if len(skipped) == 1 else f"the first {len(skipped)} lines were"
+            self._warn(f"The header block starts with malformed text; {lines_word} skipped: {shown}. "
+                       "A broken first header can hide a second sender from some mail programs; the message was "
+                       "analysed from the first valid header onwards.")
         for defect in list(msg.defects)[:20]:
             self._warn(f"MIME defect: {type(defect).__name__}")
 
@@ -701,6 +717,49 @@ class _Parser:
         for u in list(self.urls.values()):
             if u.host and _as_ip(u.host) is not None:
                 self._add_ip(u.host, f"url:{u.index}")
+
+
+# A message whose first lines are not headers (e.g. "From" alone, then ": address", or a header name with an invalid
+# byte) is a known header-injection trick. Rather than refuse it, skip at most a few such lines when what follows is
+# clearly a header block, and say so in a parsing note.
+_HEADER_LINE = re.compile(rb"^[!-9;-~]+:")
+_KNOWN_HEADERS = {b"from", b"to", b"cc", b"subject", b"date", b"message-id", b"received", b"return-path", b"reply-to",
+                  b"sender", b"mime-version", b"content-type", b"dkim-signature", b"authentication-results"}
+MAX_SKIPPED_LINES = 3
+MAX_SKIPPED_BYTES = 2048
+
+
+def _skip_broken_leading_lines(raw: bytes) -> tuple[bytes, list[bytes]] | None:
+    lines = raw[:MAX_SKIPPED_BYTES + 65536].split(b"\n")
+    for start in range(1, MAX_SKIPPED_LINES + 1):
+        if start >= len(lines):
+            return None
+        skipped = lines[:start]
+        if any(not line.strip(b"\r") for line in skipped):       # a blank line ends the header block: not this case
+            return None
+        if sum(len(line) + 1 for line in skipped) > MAX_SKIPPED_BYTES:
+            return None
+        if not _HEADER_LINE.match(lines[start]):
+            continue
+        names: set[bytes] = set()
+        for line in lines[start:start + 60]:
+            if not line.strip(b"\r"):
+                break
+            m = _HEADER_LINE.match(line)
+            if m:
+                names.add(m.group(0)[:-1].lower())
+        if len(names & _KNOWN_HEADERS) >= 2:
+            offset = sum(len(line) + 1 for line in skipped)
+            return raw[offset:], [line.rstrip(b"\r") for line in skipped]
+        return None
+    return None
+
+
+def _printable(line: bytes, limit: int = 80) -> str:
+    text = "".join(ch if ch.isprintable() and ch not in "\u2028\u2029" else f"\\x{ord(ch):02x}" if ord(ch) < 256
+                   else f"\\u{ord(ch):04x}" for ch in line.decode("utf-8", "replace"))
+    text = text.replace("\ufffd", "\\ufffd")
+    return '"' + text[:limit] + ("..." if len(text) > limit else "") + '"'
 
 
 def parse_eml(raw: bytes, limits: Limits | None = None, keep_payloads: bool = False) -> ParsedMessage:

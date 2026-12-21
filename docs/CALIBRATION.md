@@ -498,3 +498,38 @@ an IP only in Received hops not written by a trusted receiving system x0.5; answ
 30 days x0.5, older x0.25. The reviewed investigation's lookups add about 8 points instead of 22.5. The score is now
 labelled "(capped)" when the evidence exceeded 100, with a note that it is not a probability. The sample is small;
 re-run `tools.ti_compare` as more runs are saved.
+
+## Round 27: EPVME header-attack samples (measurement only, rules unchanged at 1.6.0-rc14)
+[EPVME](https://github.com/sunknighteric/EPVME-Dataset) (GPL-3.0, "for research purpose"; kept outside the
+repository) holds 49,136 synthetic malicious `.eml` files built to test header tricks: Mail From/From mismatch, empty
+Return-Path, two From headers, a broken or encoded From, look-alike subdomains, XSS payloads, and forged S/MIME
+signatures (CMS, MIME and ID attacks). The From, To, Subject and body are filled from older public corpora, and almost
+none carry `Received`, `Authentication-Results` or DKIM headers, so most evidence PhishTriage relies on is absent by
+construction. Run offline with `tools.batch_eval`, no lookups.
+
+* **Robustness:** no crashes on any file. 742 PDF reports from 400 XSS and S/MIME samples, none failed; payload text
+  appears as literal text.
+* **Parser fix:** 3,221 files (6.6%) were refused as "not an email" because the first line is a deliberately broken
+  header (`From` alone then `: address`, or a header name with an invalid byte). They are now analysed from the first
+  valid header, with a PARSE-001 note (0 points) quoting the skipped text, escaped. Text that is not mail is still
+  refused (`tests/test_broken_first_header.py`). The skipped line's address is not scored.
+* **Detection** (Medium or High; the set is all malicious):
+
+  | Trick | Files | Medium+ | Main rule |
+  | --- | --- | --- | --- |
+  | All files | 49,136 | 14.6% | |
+  | Two or more From headers | 3,564 | 29.9% | SND-005 on 97% |
+  | Return-Path domain differs from From | 3,017 | 21.0% | SND-002 (3 points) |
+  | Empty Return-Path `<>` | 1,201 | 20.9% | none specific |
+  | Encoded From | 3,924 | 18.9% | none specific |
+  | Broken first header (now analysed) | 3,221 | 18.4% | SND-006 |
+  | XSS payload in headers or body | 5,891 | 11.8% | none specific |
+  | Forged S/MIME signature | 4,448 | 5.7% | none specific |
+
+* **Evidence for the parked "one medium finding" question:** all 4,432 Low results where SND-005 (multiple From
+  headers or addresses, 12 points) counted had it as the only rule, at 12, just under the Medium threshold of 15.
+  RFC 5322 allows exactly one From header.
+* **Gaps recorded, not changed while detection is frozen at the rc13 baseline:** SND-005 alone stays Low; no rule for
+  script or event-handler markup in message content; no check of S/MIME structure (unsigned content before a signed
+  part, content hidden by HTML/CSS); the address in a skipped broken first header is not checked. These samples are all
+  malicious, so any change needs the false-alarm check on the legitimate sets (rounds 23 to 25) first.
