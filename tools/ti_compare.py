@@ -4,7 +4,8 @@
 
 RUN.json files come from  python -m tools.enrich_eval <folder> --save RUN.json  (add --all to include messages the
 local analysis already flags). For every message it shows the score from local evidence only, with lookups as
-scored today, and with the proposed weighting (scoring.ti_weighting: consensus, IP attribution, age). It also counts,
+scored without weighting, and with the weighting in the rules file (scoring.ti_weighting: consensus, IP attribution,
+age; switched on whatever the file says, so a changed weighting can be tried by editing the file). It also counts,
 per provider, how often it flagged something, how often several providers agreed, and whether a hit was NEW evidence
 (nothing local mentioned that indicator) or CONFIRMED something the local analysis had already found.
 """
@@ -102,8 +103,8 @@ def main(argv: list[str] | None = None) -> int:
         print("  flagged by provider: " + (", ".join(f"{p} {c}" for p, c in prov_flag.most_common()) or "none"))
         print(f"  provider hits that were new evidence: {new_vs_conf['new']}; confirmed a local finding: "
               f"{new_vs_conf['confirming']}")
-        print(f"  Medium or High ({good}):  local only {stats['local_medium_up']}  |  lookups as today "
-              f"{stats['current_medium_up']}  |  proposed weighting {stats['proposed_medium_up']}   (of {n})")
+        print(f"  Medium or High ({good}):  local only {stats['local_medium_up']}  |  lookups unweighted "
+              f"{stats['current_medium_up']}  |  lookups weighted {stats['proposed_medium_up']}   (of {n})")
         changed = [r for r in rows if r["run"] == run_file.name and r["current"].split()[0] != r["proposed"].split()[0]]
         for r in changed:
             print(f"    band changes: {r['message']}: {r['current']} -> {r['proposed']} (flagged by {r['flagged_by'] or '-'})")

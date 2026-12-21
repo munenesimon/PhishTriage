@@ -102,5 +102,5 @@ def test_saved_run_is_compared_offline(monkeypatch, tmp_path, capsys):
     capsys.readouterr()
     assert tc.main([str(tmp_path / "run.json"), "--data-dir", str(tmp_path / "ud"), "--csv", str(tmp_path / "c.csv")]) == 0
     out = capsys.readouterr().out
-    assert "flagged by provider: vt 1" in out and "lookups as today" in out and "proposed weighting" in out
+    assert "flagged by provider: vt 1" in out and "lookups unweighted" in out and "lookups weighted" in out
     assert "new evidence:" in out
