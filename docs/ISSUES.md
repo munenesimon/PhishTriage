@@ -44,15 +44,20 @@ scoring/correlation, risk/confidence separation, PDF and redacted exports, resto
   real PC and in CI. See ISOLATION.md.
 * DONE: failure paths keep the investigation (unwritable files, provider outages and quotas, malformed input fuzzing,
   inspection timeouts). See ARCHITECTURE.md, Failure handling.
-* DONE: CI on Linux and Windows, dependency audit, repository hygiene checks; SECURITY.md and RELEASE.md.
-* OPEN: dependency lock file with hashes; signed tags; licence; network blocking for the isolated worker.
+* DONE: CI on Linux and Windows, dependency audit, repository hygiene checks; SECURITY.md and RELEASE.md. First
+  run green on all four jobs (993 tests on each platform; the isolation self-check passes on GitHub's Windows runner).
+* DONE: GitHub private vulnerability reporting switched on (the route SECURITY.md describes), and `main` protected:
+  the four CI checks are required, force pushes and deletion are blocked, the maintainer can still push directly.
+* OPEN: dependency lock file with hashes; signed tags; network blocking for the isolated worker.
+* NOT PLANNED FOR NOW: a licence (maintainer's decision; the repository stays unlicensed).
 * OPEN: the message's own MIME parsing still runs in-process (bounded and fuzzed, not isolated).
 
 ## Decisions
 * Migrations: small built-in runner (idempotent steps) instead of Alembic.
 * Deletion: a file that cannot be removed keeps the row and reports the error; paths outside the data directory are never deleted. Exports named after the reference are deleted with the investigation.
-* Parse timeout is cooperative (between MIME parts). A hard process-level timeout is a Phase 8 item.
-* Parse and analysis run in-process. Restore does not bring back report files, only database content.
+* Attachment inspection, YARA scanning and `.msg` conversion run in the isolated worker with a hard timeout and
+  memory cap. The message's own MIME parse is still in-process with a cooperative timeout (between MIME parts).
+* Analysis runs in-process. Restore does not bring back report files, only database content.
 * Python target: 3.11+; Windows and Linux first.
 
 ## Found during the live test with a real lab message: DONE (rules 1.2.0-rc1)
@@ -86,8 +91,7 @@ YARA scanning. See ENRICHMENT.md and CALIBRATION.md, round 9.
   encrypted PDFs (reported as unknown).
 * Phase 7 follow-ups: YARA/ClamAV on individual archive members; sandbox hand-off (Windows Sandbox config with
   networking disabled) is a possible add-on.
-* Phase 8: process-isolated parsing, security test suite, packaging, release docs.
-* Licence file (Apache-2.0 proposed; awaiting your confirmation).
+* Phase 8 remainder: see the OPEN items above, plus packaging (an installer or single download).
 
 ## Needs confirming when real API keys exist
 Provider details that could not be checked offline are listed in `docs/ENRICHMENT.md`. Everything else about the

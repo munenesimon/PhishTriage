@@ -37,8 +37,14 @@ Only if `config/scoring_rules.json` or an analyser changed since the last releas
 score can always be traced to the rules that produced it. `-rcN` marks rules still being calibrated; `-devN` an
 unreleased app build.
 
+## Repository settings (in place)
+* Private vulnerability reporting is on, so the **Report a vulnerability** button that SECURITY.md describes exists.
+* `main` is protected: the four CI checks are required, force pushes and deletion are blocked. The maintainer can
+  bypass the rule for a direct push; anyone else goes through a pull request with green CI. Rewriting published
+  history would mean switching the rule off first.
+
 ## Not yet in place
 * Exact dependency pinning (a lock file with hashes) for byte-for-byte reproducible installs; requirements currently
   give tested version ranges.
 * Signed tags and release artefacts.
-* No licence has been chosen; until one is, the code is not licensed for reuse.
+* No licence, by the maintainer's choice for now; until one is chosen, the code is not licensed for reuse.

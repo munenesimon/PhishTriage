@@ -240,5 +240,5 @@ dependencies. Actions are pinned to commit hashes and the workflow has read-only
 * **Single user or team.** Today it is single-user and local; a shared deployment would change storage,
   authentication and redaction.
 * **Sandbox depth.** Static inspection only, or a later hand-off to a dynamic sandbox (Windows Sandbox or a VM).
-* **Known gaps.** No memory cap for the inspector on Windows (a Job Object would add one); GeoIP setup deferred;
-  VirusTotal, URLScan, ClamAV and YARA (Phase 7) not built.
+* **Known gaps.** The isolated worker can still open network connections (it never does, but nothing blocks it);
+  the message's own MIME parsing runs in-process; GeoIP needs your own GeoLite2 download (not redistributed).
