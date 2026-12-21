@@ -222,7 +222,12 @@ to `127.0.0.1` with XSRF protection on and usage statistics off (`.streamlit/con
 confidence logic, header provenance including forged headers, parsing limits, inspector containment and its output
 whitelist, PDF and Office parsing against generated and deliberately hostile files, redaction, storage, migrations,
 and the UI rendering hostile text safely. New safety checks are also verified by breaking them on purpose and
-confirming a test fails. All test data is synthetic; no real mail is kept in the repository.
+confirming a test fails. All test data is synthetic; no real mail is kept in the repository
+(`tests/test_repo_hygiene.py` enforces it, and that the app listens only on `127.0.0.1`).
+
+CI (`.github/workflows/ci.yml`) runs on every push and pull request: the suite on Linux (Python 3.11 and 3.13) and
+Windows (3.13), the isolation self-check on a real Windows runner, and `pip-audit` on the required and optional
+dependencies. Actions are pinned to commit hashes and the workflow has read-only access.
 
 ## Open questions (not decided)
 

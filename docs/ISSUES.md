@@ -39,6 +39,15 @@ Phase 6 (AbuseIPDB and OTX adapters, planning with privacy rules, cache, backgro
 Phase 3 analyzers (sender, authentication, local DKIM, content, URLs, lookalike/IDN domains, attachments), Phase 4
 scoring/correlation, risk/confidence separation, PDF and redacted exports, restore, history filters, settings UI.
 
+## Phase 8 (release hardening): in progress
+* DONE: Windows process isolation for all untrusted parsing (Job Object, Low integrity, fail closed), verified on a
+  real PC and in CI. See ISOLATION.md.
+* DONE: failure paths keep the investigation (unwritable files, provider outages and quotas, malformed input fuzzing,
+  inspection timeouts). See ARCHITECTURE.md, Failure handling.
+* DONE: CI on Linux and Windows, dependency audit, repository hygiene checks; SECURITY.md and RELEASE.md.
+* OPEN: dependency lock file with hashes; signed tags; licence; network blocking for the isolated worker.
+* OPEN: the message's own MIME parsing still runs in-process (bounded and fuzzed, not isolated).
+
 ## Decisions
 * Migrations: small built-in runner (idempotent steps) instead of Alembic.
 * Deletion: a file that cannot be removed keeps the row and reports the error; paths outside the data directory are never deleted. Exports named after the reference are deleted with the investigation.

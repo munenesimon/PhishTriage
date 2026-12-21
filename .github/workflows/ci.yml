@@ -1,0 +1,70 @@
+# Tests on Linux and Windows, the real Windows isolation check, and a dependency audit.
+# Actions are pinned to full commit hashes (a moved tag cannot change what runs); the workflow can only read the repo.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: "3.11" }
+          - { os: ubuntu-latest, python: "3.13" }
+          - { os: windows-latest, python: "3.13" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+      - name: Browser for the UI tests (Linux)
+        if: runner.os == 'Linux'
+        run: python -m playwright install --with-deps chromium
+      - name: Browser for the UI tests (Windows)
+        if: runner.os == 'Windows'
+        run: python -m playwright install chromium
+      - name: Isolation self-check (Job Object and Low integrity on Windows, OS limits on Linux)
+        run: python -m tools.sandbox_check
+      - name: Tests
+        env:
+          PHISHTRIAGE_SECRETS_BACKEND: file      # CI has no OS credential store
+        run: python -m pytest -q -rs
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Known vulnerabilities in required and optional dependencies
+        run: |
+          python -m pip install pip-audit
+          python -m pip_audit -r requirements.txt -r requirements-optional.txt --progress-spinner off

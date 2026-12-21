@@ -1,0 +1,66 @@
+"""Nothing private or bulky is committed: evaluation samples, user data, databases, GeoIP files, secrets, real mail.
+
+Uses `git ls-files` when the tests run inside a git checkout (CI and development); skipped otherwise."""
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+FORBIDDEN_DIRS = ("data/", "user_data/", "eval_samples/", "backups/", ".venv/", "venv/")
+FORBIDDEN_SUFFIXES = (".db", ".sqlite", ".sqlite3", ".mmdb", ".mbox", ".msg", ".emlx", ".pst", ".zip", ".7z",
+                      ".pem", ".key", ".pfx", ".p12", ".csv")
+FORBIDDEN_NAMES = (".env", "secrets.json", "credentials.json", "settings.json")
+SECRET_PATTERNS = {
+    "private key": re.compile(rb"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"),
+    "AWS access key": re.compile(rb"\bAKIA[0-9A-Z]{16}\b"),
+    "GitHub token": re.compile(rb"\bgh[pousr]_[A-Za-z0-9]{36,}\b"),
+    "API key assignment": re.compile(rb"(?i)\b(?:x-apikey|api[_-]?key|apikey)\b\s*[:=]\s*['\"][A-Za-z0-9]{32,}['\"]"),
+}
+
+
+def tracked() -> list[str]:
+    if not shutil.which("git") or not (ROOT / ".git").exists():
+        pytest.skip("not a git checkout")
+    out = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True).stdout
+    return [p for p in out.decode("utf-8", "replace").split("\0") if p]
+
+
+def test_no_private_or_generated_data_is_committed():
+    bad = [p for p in tracked()
+           if p.startswith(FORBIDDEN_DIRS) or p.lower().endswith(FORBIDDEN_SUFFIXES) or Path(p).name in FORBIDDEN_NAMES]
+    assert not bad, f"these must not be committed: {bad}"
+
+
+def test_email_files_live_only_in_the_synthetic_test_corpus():
+    bad = [p for p in tracked() if p.lower().endswith(".eml") and not p.startswith("tests/")]
+    assert not bad, f".eml files outside tests/: {bad}"
+
+
+def test_no_secrets_in_tracked_files():
+    hits = []
+    for p in tracked():
+        path = ROOT / p
+        if not path.is_file() or path.stat().st_size > 2_000_000 or p.endswith(".png"):
+            continue
+        blob = path.read_bytes()
+        hits += [f"{p}: {name}" for name, rx in SECRET_PATTERNS.items() if rx.search(blob)]
+    assert not hits, f"possible secrets: {hits}"
+
+
+def test_gitignore_covers_local_data():
+    ignore = (ROOT / ".gitignore").read_text()
+    for entry in ("data/", "eval_samples/", "*.eml", ".env"):
+        assert entry in ignore, f".gitignore should list {entry}"
+
+
+def test_app_listens_only_on_this_computer():
+    """The app has no login and holds message evidence and API keys: it must never listen on the network."""
+    import tomllib
+    cfg = tomllib.loads((ROOT / ".streamlit" / "config.toml").read_text())
+    assert cfg["server"]["address"] == "127.0.0.1"
+    assert cfg["server"]["enableXsrfProtection"] is True
+    assert cfg["browser"]["gatherUsageStats"] is False

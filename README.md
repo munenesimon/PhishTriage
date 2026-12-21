@@ -1,5 +1,7 @@
 # PhishTriage
 
+[![CI](https://github.com/munenesimon/PhishTriage/actions/workflows/ci.yml/badge.svg)](https://github.com/munenesimon/PhishTriage/actions/workflows/ci.yml)
+
 PhishTriage is a Python-based, local-first phishing investigation and triage tool. It analyses `.eml`, Outlook `.msg`, Apple Mail
 `.emlx` and mbox mailbox files (or pasted message source), evaluates
 email headers and authentication indicators, checks IP and domain reputation (opt-in, with your consent for each
@@ -81,6 +83,9 @@ python -m tools.corpus_eval      # labelled corpus: bands, false positives/negat
 See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the pipeline, trust boundaries, isolation, data storage and
 network policy, with a diagram, and [`docs/ISOLATION.md`](docs/ISOLATION.md) for how untrusted files are parsed in a
 locked-down process (check it on your computer with `python -m tools.sandbox_check`).
+
+**Security:** what leaves your computer, how untrusted files are contained, the known limits and how to report a
+problem privately are in [`SECURITY.md`](SECURITY.md). Releases follow [`docs/RELEASE.md`](docs/RELEASE.md).
 
 `engine/` parsing, analysers, inspection and scoring, `database/` SQLAlchemy and repository,
 `reports/` JSON and PDF reports, `config/` settings, logging and rules file,
