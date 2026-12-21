@@ -117,8 +117,11 @@ def site_of(itype: str, indicator: str) -> str:
 
 
 def observations_to_findings(observations: Iterable[dict[str, Any]],
-                             roles: dict[tuple[str, str], str] | None = None) -> list[Finding]:
-    """roles: indicator_roles.indicator_classes(report); without it every result counts as 'found in the message'."""
+                             roles: dict[tuple[str, str], str] | None = None,
+                             weighting: dict[str, Any] | None = None) -> list[Finding]:
+    """roles: indicator_roles.indicator_classes(report); without it every result counts as 'found in the message'.
+    weighting: {"cfg": rules scoring.ti_weighting, "trusted_ips": set, "at": datetime} (see ti_weighting)."""
+    from integrations.ti_weighting import weigh
     out = []
     for o in observations:
         if o["verdict"] not in ("malicious", "suspicious"):
@@ -136,6 +139,15 @@ def observations_to_findings(observations: Iterable[dict[str, Any]],
                                           "checked_at", "cache_status", "reference")}
         role_cls, role_label, factor = role_of(roles or {}, o["indicator_type"], o["indicator"])
         evidence.update(role=role_label, role_class=role_cls, role_factor=factor)
+        if weighting:
+            ti_factor, ti_note = weigh(o, role_cls, weighting.get("cfg") or {}, weighting.get("trusted_ips") or set(),
+                                       weighting.get("at"))
+            if ti_note or ti_factor != 1.0:
+                evidence.update(ti_factor=ti_factor, ti_factor_note=ti_note)
+        d = o.get("details") or {}
+        if isinstance(d.get("malicious"), int):                     # keep the ratio, never just "malicious"
+            evidence.update(engines_malicious=d["malicious"], engines_suspicious=d.get("suspicious"),
+                            engines_total=d.get("engines"))
         out.append(Finding(
             "TI-001" if o["verdict"] == "malicious" else "TI-002", Category.PROVIDER,
             Severity.HIGH if o["verdict"] == "malicious" else Severity.MEDIUM,

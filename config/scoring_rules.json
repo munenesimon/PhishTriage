@@ -83,7 +83,16 @@
       "clamav": 1.0,
       "yara": 1.0
     },
-    "stale_multiplier": 0.5
+    "stale_multiplier": 0.5,
+    "ti_weighting": {
+      "enabled": false,
+      "virustotal_malicious_engines": [[5, 1.0], [2, 0.6], [1, 0.3]],
+      "virustotal_suspicious_only": 0.3,
+      "abuseipdb_score": [[75, 1.0], [50, 0.6], [25, 0.3]],
+      "untrusted_relay_ip": 0.5,
+      "age_days": [[1, 1.0], [7, 0.75], [30, 0.5]],
+      "age_older": 0.25
+    }
   },
   "weights": {
     "SND-001": 15,

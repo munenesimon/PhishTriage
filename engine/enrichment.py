@@ -14,6 +14,7 @@ from engine.findings import Finding
 from engine.indicator_roles import indicator_classes
 from engine.watchlist import build_watchlist
 from integrations.findings import observations_to_findings
+from integrations.ti_weighting import trusted_relay_ips
 from reports.report_generator import write_json_report
 
 
@@ -34,10 +35,13 @@ def reassess(repo: Repository, settings: Settings, investigation_id: int, rules:
     rules = rules or load_rules()
     observations = repo.get_observations(investigation_id)
     local = [Finding.from_dict(f) for f in report["findings"] if not f["rule_id"].startswith(("TI-", "COR-"))]
-    brands = {w.domain for w in build_watchlist(load_user_config(settings.data_dir)) if w.kind == "brand"}
+    user = load_user_config(settings.data_dir)
+    brands = {w.domain for w in build_watchlist(user) if w.kind == "brand"}
     roles = indicator_classes(report, brands)
-    assessment, findings = assess(facts_from_report(report), local + observations_to_findings(observations, roles), rules,
-                                  report.get("authentication"), observations)
+    weighting = {"cfg": rules["scoring"].get("ti_weighting", {}), "at": datetime.now(timezone.utc),
+                 "trusted_ips": trusted_relay_ips(report, user.trusted_authserv_ids)}
+    assessment, findings = assess(facts_from_report(report), local + observations_to_findings(observations, roles, weighting),
+                                  rules, report.get("authentication"), observations)
     report["findings"] = [f.to_dict() for f in findings]
     report["assessment"] = assessment
     report["provider_results"] = observations

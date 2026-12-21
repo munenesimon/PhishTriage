@@ -7,6 +7,9 @@
 --label benign  the folder holds legitimate mail: how many messages scored Low are pushed to Medium or High by
                 lookups (false alarms caused by external intelligence)
 --sample        pick the messages at random (fixed seed, repeatable) instead of the first ones found
+--all           also check messages the local analysis already flags (to see what lookups do to them)
+--save FILE     keep every provider answer and report for tools/ti_compare.py (re-scoring offline, no new lookups).
+                The file holds the analysed messages' reports, so keep it on this computer like the samples.
 
 What it does
   1. Analyses every .eml/.msg/.emlx/.mbox in <folder> locally, exactly as the app does.
@@ -29,8 +32,10 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import os
 import random
+from datetime import datetime, timezone
 import shutil
 import sys
 import tempfile
@@ -56,11 +61,15 @@ from integrations.registry import build_providers
 SUFFIXES = {".eml", ".msg", ".emlx", ".mbox"}
 
 
-def rescore(report: dict, observations: list[dict], rules: dict, brands: set[str]) -> tuple[dict, list[Finding]]:
+def rescore(report: dict, observations: list[dict], rules: dict, brands: set[str], trusted_ids: list[str] | None = None,
+            at: datetime | None = None) -> tuple[dict, list[Finding]]:
     """The same re-scoring the app does after a lookup job (engine.enrichment.reassess), without a stored report."""
+    from integrations.ti_weighting import trusted_relay_ips
     local = [Finding.from_dict(f) for f in report["findings"] if not f["rule_id"].startswith(("TI-", "COR-"))]
     roles = indicator_classes(report, brands)
-    return assess(facts_from_report(report), local + observations_to_findings(observations, roles), rules,
+    weighting = {"cfg": rules["scoring"].get("ti_weighting", {}), "at": at or datetime.now(timezone.utc),
+                 "trusted_ips": trusted_relay_ips(report, trusted_ids or [])}
+    return assess(facts_from_report(report), local + observations_to_findings(observations, roles, weighting), rules,
                   report.get("authentication"), observations)
 
 
@@ -73,6 +82,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--label", choices=("phish", "benign"), default="phish")
     ap.add_argument("--max-messages", type=int, default=20)
     ap.add_argument("--sample", action="store_true", help="choose messages at random (seed 1, repeatable)")
+    ap.add_argument("--all", action="store_true", help="also check messages already scored Medium or High")
+    ap.add_argument("--save", type=Path, help="keep reports and provider answers for tools/ti_compare.py")
     ap.add_argument("--max-lookups", type=int, default=4, help="lookups per message (default 4)")
     ap.add_argument("--urls", action="store_true", help="also send full URLs (they can contain private tokens)")
     ap.add_argument("--csv", type=Path)
@@ -109,12 +120,13 @@ def main(argv: list[str] | None = None) -> int:
             for i, r in enumerate(batch.results, 1):
                 total += 1
                 name = path.name if len(batch.results) == 1 else f"{path.name} #{i}"
-                if r.report["assessment"]["risk_band"] in ("low", "inconclusive"):
+                if a.all or r.report["assessment"]["risk_band"] in ("low", "inconclusive"):
                     missed.append((name, r.report))
         if a.sample:
             random.Random(1).shuffle(missed)
         missed = missed[:a.max_messages]
-        print(f"{total} messages analysed locally; {len(missed)} scored Low and will be checked.")
+        print(f"{total} messages analysed locally; {len(missed)} " + ("will be checked." if a.all else
+                                                                      "scored Low and will be checked."))
         if not missed:
             return 0
 
@@ -136,12 +148,14 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
         manager = EnrichmentManager(repo, providers, user.cache_ttl_hours)
-        rows, moved, errors = [], Counter(), 0
+        rows, moved, errors, saved = [], Counter(), 0, []
+        run_at = datetime.now(timezone.utc)
         for k, (name, report, plan) in enumerate(plans, 1):
             result = manager.run(plan.items)
             errors += result.summary["errors"]
             before = report["assessment"]
-            after, findings = rescore(report, result.observations, rules, brands)
+            after, findings = rescore(report, result.observations, rules, brands, user.trusted_authserv_ids, run_at)
+            saved.append({"name": name, "report": report, "observations": result.observations})
             ti = sorted({f.rule_id for f in findings if f.rule_id.startswith(("TI-", "COR-"))})
             verdicts = dict(result.summary.get("verdicts", {}))
             moved[(before["risk_band"], after["risk_band"])] += 1
@@ -158,11 +172,16 @@ def main(argv: list[str] | None = None) -> int:
             print(f"\nLegitimate messages scored Low: {len(rows)}. Pushed to Medium or High by lookups (false alarms): "
                   f"{caught} ({100 * caught / len(rows):.0f}%). Lookup errors: {errors}.")
         else:
-            print(f"\nMissed by local analysis: {len(rows)}. Caught after lookups (Medium or High): {caught} "
+            print(f"\n{'Checked' if a.all else 'Missed by local analysis'}: {len(rows)}. "
+                  f"{'Medium or High' if a.all else 'Caught'} after lookups: {caught} "
                   f"({100 * caught / len(rows):.0f}%). Lookup errors: {errors}.")
         for (b, af), c in sorted(moved.items()):
             print(f"  {b} -> {af}: {c}")
         print("A clean or unknown result never lowers a score, so 'still Low' means no provider knew the indicators.")
+        if a.save:
+            a.save.write_text(json.dumps({"label": a.label, "run_at": run_at.isoformat(), "messages": saved},
+                                         ensure_ascii=False), encoding="utf-8")
+            print(f"Reports and provider answers saved to {a.save} (keep it private; compare with tools.ti_compare)")
         if a.csv:
             with a.csv.open("w", newline="", encoding="utf-8") as fh:
                 w = csv.DictWriter(fh, fieldnames=list(rows[0]))

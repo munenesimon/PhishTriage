@@ -43,6 +43,10 @@ def finding_points(rules: dict[str, Any], f: Finding) -> tuple[float, float, str
     if isinstance(factor, (int, float)):
         mult *= factor
         notes.append(f"in this message: {f.evidence.get('role', '?')} x{factor:g}")
+    tif = f.evidence.get("ti_factor")
+    if isinstance(tif, (int, float)):
+        mult *= tif
+        notes.append(f"strength of this result: {f.evidence.get('ti_factor_note') or 'x' + format(tif, 'g')}")
     if f.evidence.get("stale"):
         mult *= s.get("stale_multiplier", 0.5)
         notes.append(f"stale result x{s.get('stale_multiplier', 0.5)}")
