@@ -52,19 +52,12 @@ scoring/correlation, risk/confidence separation, PDF and redacted exports, resto
 * NOT PLANNED FOR NOW: a licence (maintainer's decision; the repository stays unlicensed).
 * OPEN: the message's own MIME parsing still runs in-process (bounded and fuzzed, not isolated).
 
-## Detection: frozen at the rc13 baseline
-Local detection rules stay as they are while the rest of Phase 8 is finished; lookup weighting (rc14) did not change
-them. Parked questions, to be measured against the legitimate sets before any change:
-* Should one medium finding alone reach Medium? EPVME (CALIBRATION.md round 27): all 4,432 Low results with SND-005
-  (two From headers) scored exactly 12, with nothing else counting.
-* A note for attachments mentioned in the text but missing.
-* Spanish informal "tu cuenta" in the account wording.
-* Link text naming another site while the link goes to the sender's own domain.
-* From EPVME: script or event-handler markup in message content; S/MIME structure tricks; checking the address in a
-  skipped broken first header.
-* From the text-only corpora (CALIBRATION.md round 28): wording for business-email-compromise requests (gift cards,
-  "are you available", payroll changes) and advance-fee fraud, both almost never flagged; SND-003 alone reaching
-  Medium on a brand name sent through a bulk-mail provider (391 of 39,595 legitimate 2008-era messages).
+## Detection: unfrozen (rules 1.6.0-rc15, CALIBRATION.md round 29)
+Rollback point: branch `baseline-rules-1.6.0-rc14`. Adopted: SND-005 reaches Medium alone (15 points) and counts a
+broken From line before the headers; CNT-016 advance-fee story; CNT-017 CEO-fraud favours; new openers for CNT-004;
+"verify your account" (CNT-001); Spanish "tu cuenta" (CNT-015); ATT-010 note for a mentioned but missing attachment.
+Decided against for now, with reasons in round 29: a general single-medium rule, script markup in content, S/MIME
+structure checks, SND-003 relief for bulk-mail providers, and the reverse link-text case.
 
 ## Decisions
 * Migrations: small built-in runner (idempotent steps) instead of Alembic.

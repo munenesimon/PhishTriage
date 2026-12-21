@@ -159,6 +159,7 @@ class ParsedMessage:
     incomplete: bool
     raw: bytes = field(repr=False, default=b"")   # original bytes; never serialised
     relays: list[dict[str, Any]] = field(default_factory=list)   # hops from the top message's Received chain
+    skipped_lines: list[str] = field(default_factory=list)   # broken lines skipped before the first valid header
     # Where the bytes came from (engine/ingest.py): format, fidelity (original / converted / pasted), notes.
     source: dict[str, Any] = field(default_factory=lambda: {"format": "eml", "label": "Email file (.eml)",
                                                            "fidelity": "original", "notes": []})
@@ -417,6 +418,7 @@ class _Parser:
         self.ips: dict[str, ParsedIp] = {}
         self.attachments: list[ParsedAttachment] = []
         self.warnings: list[str] = []
+        self.skipped_lines: list[str] = []
         self.defanged_links = 0
         self.incomplete = False
         self.parts_seen = 0
@@ -504,6 +506,7 @@ class _Parser:
                 raise IngestError("The file could not be parsed as an email message.") from exc
             if not msg.keys():
                 raise IngestError("The file does not look like an email message (no headers were found).")
+            self.skipped_lines = [line.decode("utf-8", "replace") for line in skipped]
             shown = "; ".join(_printable(line) for line in skipped)
             lines_word = "the first line was" if len(skipped) == 1 else f"the first {len(skipped)} lines were"
             self._warn(f"The header block starts with malformed text; {lines_word} skipped: {shown}. "
@@ -539,6 +542,7 @@ class _Parser:
             incomplete=self.incomplete,
             raw=self.raw,
             relays=relays,
+            skipped_lines=self.skipped_lines,
         )
 
     @staticmethod

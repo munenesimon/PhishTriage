@@ -11,6 +11,9 @@ from engine.context import AnalysisContext
 from engine.findings import Category, EvidenceStatus, Finding, Severity
 
 _W = r"[\s\S]{0,%d}"
+# A large sum: "US$10.5 million", "the sum of $4,500,000", "fifteen million united states dollars".
+_AMOUNT = (r"(\b\d[\d,.]*\s*(million|m\b|billion)|\b(million|billion)\b[^.\n]{0,30}\b(dollars|usd|us\$|euros?|pounds)"
+           r"|\$\s?\d{1,3}(,\d{3}){2,}|\bsum of\b[^.\n]{0,20}(us\$|usd|\$|\u00a3|\u20ac)\s?\d)")
 
 RULES: list[tuple[str, str, Severity, str, list[str]]] = [
     ("CNT-001", "Credential or account-verification request", Severity.MEDIUM,
@@ -77,6 +80,17 @@ RULES: list[tuple[str, str, Severity, str, list[str]]] = [
 # Round 22: phrase families measured on half of a public phishing set (phishing_pot) and the message-corpus, checked
 # against ~1,600 legitimate emails, then judged on the untouched half. See docs/CALIBRATION.md.
 _ADDITIONS: dict[str, list[str]] = {
+    # Round 29: wording measured on the tuning halves of public text-only sets, checked on ~45,000 legitimate emails.
+    "CNT-001": [
+        r"\b(verify|validate|re-?validate|re-?confirm)\s+(your\s+)?(e-?mail\s+|mailbox\s+|webmail\s+|outlook\s+|office\s?365\s+)?account\b",
+    ],
+    "CNT-004": [
+        r"\bare you (available|at your desk|in the office|free)\s*\?",
+        r"\bno calls?\b[^.\n]{0,15}\b(text|sms|email)( me)? only\b",
+        r"\b(can'?t|cannot|unable to) (talk|take (any )?(phone )?calls?)\b",
+        r"\bi('?m| am) (in|stuck in) (a )?(meeting|conference)\b[^.\n]{0,60}\b(need|help|favou?r)\b",
+        r"\b(do me|i need) a (quick )?favou?r\b",
+    ],
     "CNT-002": [
         "\\b(membership|subscription)\\b[^.\\n]{0,30}\\b(not\\s+(been\\s+)?renewed|could\\s?n[o']t\\s+be\\s+renewed|has\\s+expired|is\\s+suspended|on\\s+hold)",
         '\\b(unable|failed)\\s+to\\s+(process|charge|renew|collect)\\b[^.\\n]{0,30}\\b(payment|card|subscription|renewal|membership)',
@@ -123,8 +137,35 @@ RULES = [(rid, title, sev, why, pats + _ADDITIONS.get(rid, [])) for rid, title, 
         '\\b(sua|seu)\\s+(conta|acesso|cart[ãa]o|cadastro|encomenda)\\b[^.\\n]{0,40}\\b(bloquead[ao]|suspens[ao]|desativad[ao]|confirm(ar|e)|verific(ar|ue)|atualiz(ar|e))',
         '\\b(uw|je)\\s+(account|rekening|pakket|toegang|mailbox)\\b[^.\\n]{0,40}\\b(geblokkeerd|opgeschort|verifi[eë]ren|bevestigen|bijwerken)',
         '\\bvotre\\s+(compte|acc[eè]s|colis|carte|dossier)\\b[^.\\n]{0,40}\\b(bloqu[ée]|suspendu|d[ée]sactiv[ée]|v[ée]rifier|confirmer|mettre\\s+[àa]\\s+jour)',
-        '\\bsu\\s+(cuenta|acceso|paquete|tarjeta)\\b[^.\\n]{0,40}\\b(bloquead[ao]|suspendid[ao]|desactivad[ao]|verificar|confirmar|actualizar)',
+        '\\b(su|tu)\\s+(cuenta|acceso|paquete|tarjeta)\\b[^.\\n]{0,40}\\b(bloquead[ao]|suspendid[ao]|desactivad[ao]|verificar|confirmar|actualizar)',
     ]),
+    ("CNT-016", "Advance-fee story", Severity.MEDIUM,
+     "The text tells the classic advance-fee story: a large sum, a deceased client or relative, a 'next of kin', and a "
+     "share for helping move the money into your account. Real banks and lawyers do not recruit strangers this way.",
+     [
+        _AMOUNT + r"[\s\S]{0,600}\bnext of kin\b", r"\bnext of kin\b[\s\S]{0,600}" + _AMOUNT,
+        r"\b(transfer|move|remit|release)\b[^.\n]{0,50}\b(this|the|these|said) (funds?|money|sum|amount|inheritance)\b"
+        r"[^.\n]{0,60}\b(into|to|in) your (bank |personal |private )?account\b",
+        # a share offered to the reader: "30% of the total sum will be for you", "your share of 25% of the fund"
+        r"\b\d{1,2}(\.\d+)?\s*(%|percent\b|per cent\b)[^.\n]{0,60}\b(of the|of this|of the said) (total|fund|funds|money|sum)\b"
+        r"[^.\n]{0,80}\b(for you|to you|your share|for your (assistance|help|co-?operation|services|efforts))\b",
+        r"\b(you (will|shall|would|are to) (get|receive|take|have|be given|be entitled to)|you are entitled to|your share)\b[^.\n]{0,40}\b\d{1,2}(\.\d+)?\s*(%|percent\b|per cent\b)[^.\n]{0,40}\b(of the|of this|of the said) (total|fund|funds|money|sum)\b",
+        r"\b(late|deceased|dead)\b[^.\n]{0,60}\b(client|customer|husband|father|depositor|investor)\b[\s\S]{0,600}" + _AMOUNT,
+        r"\b(foreign|overseas) (partner|business partner|account)\b[\s\S]{0,400}" + _AMOUNT,
+        r"\b(consignment|trunk|box)\b[^.\n]{0,80}\b(diplomat(ic)?|security company|courier company)\b",
+     ]),
+    ("CNT-017", "Favour request typical of CEO fraud", Severity.MEDIUM,
+     "The text asks for something CEO-fraud emails usually ask for: buying gift cards for the sender, sending staff W-2 "
+     "or payroll records, or changing the sender's own payroll or bank details. Confirm with the person by phone or in "
+     "person, using details you already have.",
+     [
+        r"\b(i need|i want you to|can you|could you|would you|help me|need (your )?help|please)\b[^.\n]{0,60}"
+        r"\b(buy|purchase|get|getting|pick up|grab)\b[^.\n]{0,40}\bgift ?cards?\b",
+        r"\b(send|forward|email|scan)\b[^.\n]{0,60}\b(w-?2s?|w2 forms?|wage and tax statements?)\b[^.\n]{0,60}\b(employees?|staff|all)\b",
+        r"\b(employees?'?s?|staff)\b[^.\n]{0,60}\b(w-?2s?|w2 forms?|wage and tax statements?)\b[^.\n]{0,60}\b(send|forward|email)\b",
+        r"\b(send|forward|email|scan)\b[^.\n]{0,80}\b(employees?'?s?|staff)\b[^.\n]{0,40}\b(w-?2s?|w2 forms?|wage and tax statements?)\b",
+        r"\b(change|update|switch)\b[^.\n]{0,25}\bmy\b[^.\n]{0,25}\b(direct deposit|payroll (account|details|information)|salary account|bank (account|details))\b",
+     ]),
 ]
 _COMPILED = [(rid, title, sev, why, [re.compile(p, re.IGNORECASE) for p in pats]) for rid, title, sev, why, pats in RULES]
 
@@ -179,4 +220,28 @@ def analyze_content(ctx: AnalysisContext) -> list[Finding]:
         if hits:
             out.append(Finding(rule_id, Category.CONTENT, sev, title, why, "body", EvidenceStatus.VERIFIED,
                                {"matches": hits, "message_paths": paths}, signal_group=f"content-{rule_id}"))
+    out += _mentioned_attachment(ctx)
     return out
+
+
+# "Please see the attached invoice" with nothing attached: the file is often replaced by a link. A note, 0 points.
+_MENTIONS_ATTACHMENT = re.compile(
+    r"\b(see|find|open|review|check|view|download)\b[^.\n]{0,30}\b(the )?(attached|attachment|enclosed)\b"
+    r"|\b(attached|enclosed) (is|are|please find|you will find)\b|\bplease find attached\b|\bin the attachment\b",
+    re.IGNORECASE)
+
+
+def _mentioned_attachment(ctx: AnalysisContext) -> list[Finding]:
+    top = ctx.parsed.top
+    if ctx.parsed.attachments:
+        return []
+    body = "\n".join(p for p in (top.subject, top.text_body, top.html_visible_text) if p)[:200_000]
+    m = _MENTIONS_ATTACHMENT.search(body)
+    if not m:
+        return []
+    return [Finding("ATT-010", Category.ATTACHMENT, Severity.INFO, "Attachment mentioned but none is attached",
+                    "The text refers to an attachment, but the message has none. Phishing often replaces the file "
+                    "with a link to a sign-in or download page; open any document only through a route you trust.",
+                    "body", EvidenceStatus.VERIFIED,
+                    {"phrase": " ".join(m.group(0).split())[:120], "context": _context(body, m)},
+                    signal_group="content-ATT-010")]

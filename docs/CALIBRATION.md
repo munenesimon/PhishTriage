@@ -563,3 +563,49 @@ crashed. Offline, no lookups.
 * **Gaps recorded, not changed while detection is frozen:** short business-email-compromise requests (gift cards,
   "are you available", payroll changes) and advance-fee fraud wording are almost never flagged; with no links or
   attachments, wording is their only local signal.
+
+## Round 29: detection unfrozen (rules 1.6.0-rc15)
+Rollback point: branch `baseline-rules-1.6.0-rc14` (commit `cea58d0`). Every message of 18 sets was scored before and
+after with the same code path (`tools.batch_eval`'s analysis), and compared message by message: 8 phishing or fraud
+sets, 2 spam sets and 8 legitimate sets (~45,000 legitimate messages), plus the user's own 1,705 promotions and 41
+transactional emails, run on the user's machine. Wording was written from the even-numbered half of each text-only set
+and judged on the odd half.
+
+**Adopted**
+* **SND-005** (two From headers, or several addresses in one) 12 to **15** points, so it reaches Medium alone. No
+  legitimate message in any set triggers it; in the phishing_pot tuning half 261 real phish sat at exactly 12.
+* A broken From line skipped before the headers (round 27's parser fix) now counts as a second From for SND-005.
+* **CNT-016 Advance-fee story** (new, medium 14): a large sum together with "next of kin", a deceased client or
+  depositor, a foreign partner, moving "the funds into your account", a percentage share offered to the reader, or a
+  consignment box with a diplomat or security company.
+* **CNT-017 Favour request typical of CEO fraud** (new, medium 14; counts as request content for correlation): buying
+  gift cards for the sender, sending staff W-2s, changing the sender's own direct deposit or bank details.
+* CNT-004 also matches "are you available?", "no calls, text only", "can't take calls", "I'm in a meeting ... need a
+  favour". CNT-001 also matches "verify your (email) account". CNT-015 also matches Spanish informal "tu cuenta".
+* **ATT-010** (new, note, 0 points): the text refers to an attachment but none is attached.
+
+| Set | Messages | Medium or High before | After |
+| --- | --- | --- | --- |
+| phishing_pot tuning half | 6,432 | 48.5% | 52.7% |
+| phishing_pot held-out half (never used for tuning) | 6,432 | 48.5% | 52.6% |
+| EPVME sample | 6,000 | 15.4% | 27.1% |
+| EPVME, two From headers | 3,565 | 30.0% | 97.1% |
+| Nazario phishing (text only) | 1,565 | 32.8% | 37.3% |
+| Advance-fee fraud (text only), tuning / judged half | 1,666 / 1,666 | 2.9% / 2.7% | 42.0% / 42.9% |
+| Short phishing texts (mostly summaries) | 189 | 0.5% | 4.2% |
+| All legitimate public sets | ~45,000 | unchanged | unchanged |
+| User's promotions / transactional (own machine) | 1,705 / 41 | 2.2% / 2.4% | 2.2% / 2.4%, no new rule counted |
+
+Withdrawn during measurement: "N% of the total" without an offer to the reader (23 legitimate business emails),
+"you ... N% of the money" without "will receive" or "your share" (1), and "text only" without "no calls" (a newsletter
+"Text Only" link). These cost advance-fee detection from 51% to 42%.
+
+**Decided against, for now**
+* A general "one medium finding reaches Medium" rule: the evidence was SND-005-specific, so only SND-005 changed.
+* Script or event-handler markup in message content (EPVME XSS samples): mail programs strip it, it is not a phishing
+  lure, and the text is never rendered here.
+* S/MIME structure checks: need real signed samples, not the synthetic EPVME ones.
+* SND-003 on a brand name sent through a bulk-mail provider (round 28): the false alarms are 2008 messages without
+  the signatures that would show the provider sending for the brand; on current promotions the rate is 2.2%.
+* Link text naming another site while the link goes to the sender's own domain: exempting it would also exempt an
+  attacker writing a brand name over a link to the attacker's own sending domain.

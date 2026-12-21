@@ -1,5 +1,5 @@
 {
-  "version": "1.6.0-rc14",
+  "version": "1.6.0-rc15",
   "status": "calibrated against tests/fixtures/labelled_corpus (see docs/CALIBRATION.md); re-run tools/corpus_eval after any change",
   "detection": {
     "domain": {
@@ -99,7 +99,7 @@
     "SND-002": 3,
     "SND-003": 18,
     "SND-004": 18,
-    "SND-005": 12,
+    "SND-005": 15,
     "SND-006": 3,
     "SND-007": 3,
     "AUTH-001": 0,
@@ -214,6 +214,9 @@
     "CNT-013": 6,
     "CNT-014": 6,
     "CNT-015": 6,
+    "CNT-016": 14,
+    "ATT-010": 0,
+    "CNT-017": 14,
     "URL-016": 0,
     "AV-001": 35,
     "YAR-001": {
@@ -266,7 +269,8 @@
         "CNT-002",
         "CNT-005",
         "CNT-006",
-        "CNT-009"
+        "CNT-009",
+        "CNT-017"
       ],
       "sender_anomaly": [
         "SND-001",

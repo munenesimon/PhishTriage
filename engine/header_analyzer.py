@@ -145,12 +145,17 @@ def _analyze_message(ctx: AnalysisContext, rec: MessageRecord) -> list[Finding]:
         return out
 
     from_count = sum(1 for n, _ in rec.headers if n.lower() == "from")
+    # A broken From line skipped before the real headers (header injection) is a second From that some programs show.
+    skipped_from = rec is ctx.parsed.top and bool(ctx.parsed.skipped_lines) \
+        and re.match(r"(?i)\s*from\b", ctx.parsed.skipped_lines[0]) is not None
+    from_count += int(skipped_from)
     if from_count > 1 or len(rec.from_) > 1:
         out.append(Finding("SND-005", Category.SENDER, Severity.MEDIUM, "Multiple From headers or addresses",
                            "A single message should have one From header with one author address (or a Sender header). "
                            "Multiple values can be used to confuse mail clients.",
                            f"header:From{at}", EvidenceStatus.VERIFIED,
-                           {"from_headers": from_count, "addresses": [a.address for a in rec.from_]},
+                           {"from_headers": from_count, "addresses": [a.address for a in rec.from_],
+                            **({"broken_from_line_before_headers": True} if skipped_from else {})},
                            signal_group=f"sender-from{at}"))
 
     frm = rec.from_[0]
