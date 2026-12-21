@@ -173,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
                   f"{caught} ({100 * caught / len(rows):.0f}%). Lookup errors: {errors}.")
         else:
             print(f"\n{'Checked' if a.all else 'Missed by local analysis'}: {len(rows)}. "
-                  f"{'Medium or High' if a.all else 'Caught'} after lookups: {caught} "
+                  f"{'Medium or High after lookups' if a.all else 'Caught after lookups (Medium or High)'}: {caught} "
                   f"({100 * caught / len(rows):.0f}%). Lookup errors: {errors}.")
         for (b, af), c in sorted(moved.items()):
             print(f"  {b} -> {af}: {c}")
