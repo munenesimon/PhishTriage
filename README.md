@@ -18,10 +18,19 @@ incident triage.
 
 Rule-based and transparent: no ML, chatbot, cloud account or API key needed for core use. Python + Streamlit + SQLite.
 
-**Status: Phases 1-6 of 8.** Safe ingestion, local analysis (sender, authentication, content, URLs, lookalike
-domains, attachments, optional local DKIM), explainable scoring with separate risk and confidence, PDF/JSON reports
-with defanged and redacted modes, history, backup and restore, and optional threat-intelligence lookups (AbuseIPDB, OTX, VirusTotal lookups only, URLScan for approved URLs), optional local ClamAV and YARA scanning, opt-in static inspection of PDF, ZIP and Office attachments (hidden text, active content, encoded payloads), and an offline IP Locator with optional GeoLite2 country/AS notes
-that you approve per investigation. Release hardening (Phase 8) is not built yet. See `docs/ISSUES.md`.
+**Status: Phases 1-7 of 8 built; Phase 8 (release hardening) in progress.**
+
+* **Built:** safe ingestion (`.eml`, `.msg`, `.emlx`, mbox, pasted source); local analysis (sender, authentication,
+  content, URLs, lookalike domains, attachments, optional local DKIM); explainable scoring with separate risk and
+  confidence; PDF and JSON reports with defanged and redacted modes; history, backup and restore.
+* **Optional, off by default:** threat-intelligence lookups that you approve per investigation (AbuseIPDB, OTX,
+  VirusTotal lookups only, URLScan for approved URLs), weighted by provider consensus, attribution and age; local
+  ClamAV and YARA scanning; static inspection of PDF, ZIP and Office attachments (hidden text, active content, encoded
+  payloads). The IP Locator works offline, with optional GeoLite2 country and network notes.
+* **Phase 8 so far:** all untrusted parsing in an isolated worker (Windows Job Object at Low integrity, failing
+  closed), investigations kept when files cannot be written, failure-path and fuzz tests, CI on Linux and Windows,
+  dependency audit, and [`SECURITY.md`](SECURITY.md). Still open: a dependency lock file, signed releases, a licence.
+  See `docs/ISSUES.md`.
 
 A risk band is a triage aid, never a verdict. Missing or unknown results are not evidence a message is safe.
 
