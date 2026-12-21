@@ -118,3 +118,21 @@ def test_worker_python_is_the_real_interpreter_on_windows_venvs(monkeypatch, tmp
     monkeypatch.setattr(sys, "prefix", str(tmp_path / "venv"))
     exe, paths = worker_python()
     assert exe == str(fake) and isinstance(paths, list)
+
+
+def test_pdf_states_how_each_attachment_was_isolated(tmp_path):
+    from pypdf import PdfReader
+    from config.settings import Settings
+    from config.user_config import UserConfig, save_user_config
+    from database.repository import Repository
+    from engine.pipeline import analyze_eml
+    from reports.exports import export_pdf
+    from tests.test_inspector import disguised_zip_email
+    raw, _ = disguised_zip_email()
+    cfg = UserConfig(inspect_attachments=True)
+    save_user_config(tmp_path, cfg)
+    s = Settings(data_dir=tmp_path)
+    repo = Repository(s)
+    ref = analyze_eml(raw, "x.eml", s, repo, user_config=cfg).reference
+    text = " ".join(p.extract_text() for p in PdfReader(export_pdf(repo, s, ref)).pages)
+    assert "Isolation: separate process" in text

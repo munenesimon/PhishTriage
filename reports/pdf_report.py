@@ -240,6 +240,8 @@ def build_pdf(report: dict[str, Any], path: Path, *, raw_indicators: bool = Fals
         story.append(Paragraph("Attachment contents (static inspection; nothing was extracted or run)", st["h2"]))
         for ref, r in (ins.get("results") or {}).items():
             story.append(Paragraph(f"<b>{safe(ref)}</b> {safe(r.get('filename', ''))}: {safe(r['status'])}", st["body"]))
+            if r.get("isolation"):
+                story.append(Paragraph("Isolation: " + safe(r["isolation"]), st["small"]))
             for n in r.get("notes", []):
                 story.append(Paragraph(safe(n), st["small"]))
             if r.get("members"):
