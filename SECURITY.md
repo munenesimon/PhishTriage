@@ -59,6 +59,13 @@ is best effort: review an export before you share it.
 * A risk score is a capped total of evidence points for triage, not a probability and not a verdict. Provider
   reputation data can be wrong, out of date or about shared infrastructure.
 
+## Accepted advisories
+The dependency audit in CI ignores an advisory only when it is listed here with the reason and a review date.
+
+| Advisory | Package | Why it does not affect PhishTriage | Review by |
+| --- | --- | --- | --- |
+| CVE-2026-137940 | Pillow 13.0.0 (pulled in by Streamlit and ReportLab) | A crash in `ImageMath` integer division and modulo on mode "I" images. PhishTriage never imports Pillow, never calls `ImageMath`, and never decodes images from emails or attachments. No fixed release was on PyPI on 2026-12-28. | Upgrade as soon as a fixed Pillow is released; check again by 2027-01-31 |
+
 ## How security is checked
 
 Every push runs the test suite on Linux and Windows, the isolation self-check (on a real Windows runner), a check

@@ -67,4 +67,7 @@ jobs:
       - name: Known vulnerabilities in required and optional dependencies
         run: |
           python -m pip install pip-audit
-          python -m pip_audit -r requirements.txt -r requirements-optional.txt --progress-spinner off
+          # Accepted advisories are listed, with reasons and a review date, in SECURITY.md ("Accepted advisories").
+          # tests/test_repo_hygiene.py fails if an advisory is ignored here but not listed there.
+          python -m pip_audit -r requirements.txt -r requirements-optional.txt --progress-spinner off \
+            --ignore-vuln CVE-2026-137940

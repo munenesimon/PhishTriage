@@ -71,3 +71,18 @@ def test_licence_file_is_present_and_names_the_holder():
     assert text.startswith("PhishTriage Evaluation Licence")
     assert "Copyright (c) 2026 Simon Munene Kinyua. All rights reserved." in text
     assert "{{" not in text
+
+
+def test_every_ignored_advisory_is_explained_in_security_md():
+    import re
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    security = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    ignored = re.findall(r"--ignore-vuln\s+(\S+)", ci)
+    for advisory in ignored:
+        assert f"| {advisory} |" in security, f"{advisory} is ignored in CI but not listed in SECURITY.md"
+
+
+def test_code_does_not_use_pillow_imagemath():
+    hits = [p for p in ROOT.rglob("*.py") if ".venv" not in p.parts and "ImageMath" in p.read_text(encoding="utf-8", errors="ignore")
+            and p.name != "test_repo_hygiene.py"]
+    assert not hits, hits
