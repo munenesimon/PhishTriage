@@ -48,7 +48,9 @@ scoring/correlation, risk/confidence separation, PDF and redacted exports, resto
   run green on all four jobs (993 tests on each platform; the isolation self-check passes on GitHub's Windows runner).
 * DONE: GitHub private vulnerability reporting switched on (the route SECURITY.md describes), and `main` protected:
   the four CI checks are required, force pushes and deletion are blocked, the maintainer can still push directly.
-* OPEN: dependency lock file with hashes; signed tags; network blocking for the isolated worker.
+* DONE: dependency lock files with SHA-256 hashes (`requirements.lock`, `requirements-dev.lock`), used by setup and
+  CI with `--require-hashes`; third-party licence list (`THIRD_PARTY_LICENSES.md`).
+* OPEN: signed tags and release files; network blocking for the isolated worker.
 * DONE: licence chosen: the PhishTriage Evaluation Licence (proprietary, all rights reserved; 90-day evaluation for
   organisations, personal non-commercial learning use for individuals; commercial licences separately). See LICENSE.
 * OPEN: the message's own MIME parsing still runs in-process (bounded and fuzzed, not isolated).

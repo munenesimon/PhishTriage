@@ -86,3 +86,31 @@ def test_code_does_not_use_pillow_imagemath():
     hits = [p for p in ROOT.rglob("*.py") if ".venv" not in p.parts and "ImageMath" in p.read_text(encoding="utf-8", errors="ignore")
             and p.name != "test_repo_hygiene.py"]
     assert not hits, hits
+
+
+def _names(path):
+    import re
+    out = set()
+    for line in (ROOT / path).read_text(encoding="utf-8").splitlines():
+        line = line.split("#")[0].strip()
+        if line and not line.startswith("-"):
+            out.add(re.split(r"[<>=!~\[; ]", line)[0].lower().replace("_", "-"))
+    return out
+
+
+def test_lock_files_pin_every_listed_requirement_with_hashes():
+    import re
+    for txt, lock in (({"requirements.txt", "requirements-optional.txt"}, "requirements.lock"),
+                      ({"requirements.txt", "requirements-optional.txt", "requirements-dev.txt"}, "requirements-dev.lock")):
+        text = (ROOT / lock).read_text(encoding="utf-8")
+        pinned = {m.lower().replace("_", "-") for m in re.findall(r"^([A-Za-z0-9_.-]+)==", text, re.M)}
+        wanted = set().union(*(_names(t) for t in txt))
+        assert wanted <= pinned, f"{lock} is missing {sorted(wanted - pinned)}: regenerate it (see docs/RELEASE.md)"
+        blocks = re.split(r"\n(?=[A-Za-z0-9_.-]+==)", text.strip())
+        assert all("--hash=sha256:" in b for b in blocks if "==" in b), f"every pin in {lock} needs a hash"
+
+
+def test_ci_installs_from_the_lock_with_hashes():
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "--require-hashes --no-deps -r requirements-dev.lock" in ci
+    assert "pip_audit -r requirements.lock --require-hashes" in ci

@@ -29,7 +29,7 @@ Rule-based and transparent: no ML, chatbot, cloud account or API key needed for 
   payloads). The IP Locator works offline, with optional GeoLite2 country and network notes.
 * **Phase 8 so far:** all untrusted parsing in an isolated worker (Windows Job Object at Low integrity, failing
   closed), investigations kept when files cannot be written, failure-path and fuzz tests, CI on Linux and Windows,
-  dependency audit, and [`SECURITY.md`](SECURITY.md). Still open: a dependency lock file and signed releases. Licence: [proprietary evaluation licence](LICENSE).
+  dependency audit, and [`SECURITY.md`](SECURITY.md). Still open: signed releases. Licence: [proprietary evaluation licence](LICENSE).
   See `docs/ISSUES.md`.
 
 A risk band is a triage aid, never a verdict. Missing or unknown results are not evidence a message is safe.
@@ -72,7 +72,7 @@ Data lives in `./user_data` (git-ignored). Override with `PHISHTRIAGE_DATA_DIR` 
 ## Test
 
 ```bash
-pip install -r requirements-dev.txt
+pip install --require-hashes --no-deps -r requirements-dev.lock   # exact versions, hash-checked
 python -m pytest
 python -m tools.corpus_eval      # labelled corpus: bands, false positives/negatives, drift
 ```
@@ -111,7 +111,8 @@ PhishTriage is proprietary software: © 2026 Simon Munene Kinyua. All rights res
 - **Production or commercial use, redistribution, hosting it as a service and changes beyond local testing** need a
   separate commercial licence. Contact munenesimon254@gmail.com.
 
-Third-party components (the Python packages in the requirements files, ClamAV, YARA, GeoLite2) keep their own licences.
+Third-party components (the Python packages in the requirements files, ClamAV, YARA, GeoLite2) keep their own licences;
+the Python packages are listed with their licences in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
 Lookup services (VirusTotal, AbuseIPDB, OTX, URLScan) are used with your own accounts and under their own terms,
 including any limits on commercial use.
 

@@ -37,16 +37,27 @@ Only if `config/scoring_rules.json` or an analyser changed since the last releas
 score can always be traced to the rules that produced it. `-rcN` marks rules still being calibrated; `-devN` an
 unreleased app build.
 
+## Dependencies (in place)
+* `requirements*.txt` list what PhishTriage needs, as version ranges. `requirements.lock` (core and optional) and
+  `requirements-dev.lock` (plus test tools) pin every package, including indirect ones, to one version with SHA-256
+  hashes, for Python 3.11 and newer on Windows and Linux. Setup and CI install from the lock with `--require-hashes`.
+* To update: `uv pip compile requirements.txt requirements-optional.txt --universal --python-version 3.11
+  --generate-hashes --no-header -o requirements.lock`, and the same with `requirements-dev.txt` to
+  `requirements-dev.lock`. Then install from the lock in a clean venv, run the tests, and regenerate
+  `THIRD_PARTY_LICENSES.md` with `python -m tools.third_party_licences`. `tests/test_repo_hygiene.py` fails if a
+  listed requirement is missing from a lock or a pin has no hash.
+* Before each release: review `THIRD_PARTY_LICENSES.md` for new licences, and check `SECURITY.md` "Accepted
+  advisories" (remove an entry once a fixed version is locked).
+
 ## Repository settings (in place)
 * Private vulnerability reporting is on, so the **Report a vulnerability** button that SECURITY.md describes exists.
 * `main` is protected: the four CI checks are required, force pushes and deletion are blocked. The maintainer can
   bypass the rule for a direct push; anyone else goes through a pull request with green CI. Rewriting published
   history would mean switching the rule off first.
 
+## Licence (in place)
+* The PhishTriage Evaluation Licence (`LICENSE`). Each release keeps `LICENSE` and the README licence section unchanged
+  unless the licence version changes. Third-party licences: `THIRD_PARTY_LICENSES.md`.
+
 ## Not yet in place
-* Exact dependency pinning (a lock file with hashes) for byte-for-byte reproducible installs; requirements currently
-  give tested version ranges.
 * Signed tags and release artefacts.
-* Licence: the PhishTriage Evaluation Licence (LICENSE). Each release keeps LICENSE and the README licence section
-  unchanged unless the licence version changes. Third-party licences are listed before each release (see the
-  dependency lock file item).
