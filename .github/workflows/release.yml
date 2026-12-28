@@ -1,0 +1,79 @@
+name: Release
+
+# Runs when the maintainer pushes a version tag (vX.Y.Z). It publishes a GitHub release only if the tag is signed by
+# a key listed in .github/allowed_signers, the tag matches APP_VERSION, and CI passed on the tagged commit.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write   # create the release and upload its files
+  checks: read      # confirm CI passed on the tagged commit
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Tag is signed by an allowed maintainer key
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          git fetch --force origin "refs/tags/${TAG}:refs/tags/${TAG}"
+          test -s .github/allowed_signers || { echo "No allowed signing keys yet (.github/allowed_signers)"; exit 1; }
+          git config gpg.format ssh
+          git config gpg.ssh.program ssh-keygen
+          git config gpg.ssh.allowedSignersFile .github/allowed_signers
+          git verify-tag "${TAG}"
+
+      - name: Tag matches the app version and points at main
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          VERSION=$(python3 -c "import re; print(re.search(r'APP_VERSION = \"([^\"]+)\"', open('config/settings.py').read())[1])")
+          test "v${VERSION}" = "${TAG}" || { echo "Tag ${TAG} does not match APP_VERSION ${VERSION}"; exit 1; }
+          git fetch origin main
+          git merge-base --is-ancestor "${TAG}^{commit}" origin/main || { echo "${TAG} is not on main"; exit 1; }
+
+      - name: CI passed on the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          SHA=$(git rev-parse "${GITHUB_REF_NAME}^{commit}")
+          gh api "repos/${GITHUB_REPOSITORY}/commits/${SHA}/check-runs?per_page=100" \
+            --jq '[.check_runs[] | select(.name | startswith("Tests") or . == "Dependency audit")] |
+                  (length >= 4) and all(.conclusion == "success")' | grep -qx true \
+            || { echo "CI has not passed on ${SHA}"; exit 1; }
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Build release files, SBOM and checksums
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"; V="${TAG#v}"
+          mkdir dist
+          git archive --format=zip    --prefix="PhishTriage-${V}/" -o "dist/PhishTriage-${V}.zip"    "${TAG}"
+          git archive --format=tar.gz --prefix="PhishTriage-${V}/" -o "dist/PhishTriage-${V}.tar.gz" "${TAG}"
+          python -m pip install pip-audit
+          # Advisories accepted in SECURITY.md are passed the same way as in CI.
+          IGNORES=$(grep -o -- '--ignore-vuln [^ ]*' .github/workflows/ci.yml | tr '\n' ' ')
+          python -m pip_audit -r requirements.lock --require-hashes --disable-pip --progress-spinner off \
+            ${IGNORES} --format cyclonedx-json --output "dist/PhishTriage-${V}-sbom.cdx.json"
+          (cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"; V="${TAG#v}"
+          NOTES="docs/release-notes/${V}.md"
+          if [ -f "${NOTES}" ]; then ARGS=(--notes-file "${NOTES}"); else ARGS=(--generate-notes); fi
+          gh release create "${TAG}" dist/* --verify-tag --title "PhishTriage ${V}" "${ARGS[@]}"

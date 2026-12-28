@@ -114,3 +114,17 @@ def test_ci_installs_from_the_lock_with_hashes():
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "--require-hashes --no-deps -r requirements-dev.lock" in ci
     assert "pip_audit -r requirements.lock --require-hashes" in ci
+
+
+def test_release_workflow_only_publishes_verified_tags():
+    wf = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    for needed in ("git verify-tag", "allowedSignersFile .github/allowed_signers", "APP_VERSION",
+                   "--is-ancestor", "check-runs", "--require-hashes", "SHA256SUMS", "--verify-tag"):
+        assert needed in wf, needed
+    assert wf.index("git verify-tag") < wf.index("gh release create")
+    signers = ROOT / ".github" / "allowed_signers"
+    if signers.exists():
+        for line in signers.read_text(encoding="utf-8").splitlines():
+            if line.strip() and not line.startswith("#"):
+                assert line.split()[0] == "329637777+munenesimon@users.noreply.github.com"
+                assert "ssh-" in line and "PRIVATE" not in line

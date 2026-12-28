@@ -29,8 +29,28 @@ Only if `config/scoring_rules.json` or an analyser changed since the last releas
 - [ ] README screenshots are current if the interface changed (`docs/images/`, made from synthetic mail only).
 - [ ] Release notes: the user-visible changes, any change to what leaves the computer, and the calibration rounds
       since the last release. Link `SECURITY.md` if security behaviour changed.
-- [ ] Tag: `git tag -a vX.Y.Z -m "PhishTriage X.Y.Z"` then `git push origin vX.Y.Z`, and create the GitHub release
-      from the tag.
+- [ ] Release notes in `docs/release-notes/X.Y.Z.md` (used as the GitHub release text; without it GitHub writes a
+      list of changes).
+- [ ] From a git clone of the repository on your own computer, with signing set up (below):
+      `git tag -s vX.Y.Z -m "PhishTriage X.Y.Z"`, then `git push origin vX.Y.Z`. The Release workflow publishes the
+      release by itself, only if the tag is signed by a key in `.github/allowed_signers`, matches `APP_VERSION`, is on
+      `main`, and CI passed on that commit. It attaches a source `.zip` and `.tar.gz`, a CycloneDX software bill of
+      materials of the locked dependencies, and `SHA256SUMS.txt`.
+- [ ] Check: `git verify-tag vX.Y.Z` on your computer, and the release page lists the four files.
+
+## Signing set-up (once per computer)
+1. Create a signing key (Windows PowerShell or Linux): `ssh-keygen -t ed25519 -C "PhishTriage release signing"`
+   and give it a passphrase. The private key never leaves this computer.
+2. Tell Git to sign with it: `git config --global gpg.format ssh`,
+   `git config --global user.signingkey "<path to the .pub file>"`, `git config --global tag.gpgSign true`.
+3. On GitHub: Settings, SSH and GPG keys, New SSH key, key type **Signing key**, paste the `.pub` file. Tags then
+   show as Verified on GitHub.
+4. Add the same public key to `.github/allowed_signers` as
+   `329637777+munenesimon@users.noreply.github.com namespaces="git" <contents of the .pub file>`, so the Release
+   workflow (and anyone with a clone) can verify tags: `git config gpg.ssh.allowedSignersFile .github/allowed_signers`.
+
+A lost or exposed key: remove it from GitHub and from `.github/allowed_signers`, create a new one, and say in the next
+release notes which releases the old key signed.
 
 ## Version numbers
 `MAJOR.MINOR.PATCH`. The rules file has its own version (`config/scoring_rules.json`), recorded in every report, so a
@@ -60,4 +80,5 @@ unreleased app build.
   unless the licence version changes. Third-party licences: `THIRD_PARTY_LICENSES.md`.
 
 ## Not yet in place
-* Signed tags and release artefacts.
+* The first signed release: the Release workflow refuses every tag until a public key is in
+  `.github/allowed_signers`.
