@@ -169,8 +169,12 @@ def main(argv: list[str] | None = None) -> int:
 
         caught = sum(1 for r in rows if r["after_band"] in ("medium", "high"))
         if a.label == "benign":
-            print(f"\nLegitimate messages scored Low: {len(rows)}. Pushed to Medium or High by lookups (false alarms): "
-                  f"{caught} ({100 * caught / len(rows):.0f}%). Lookup errors: {errors}.")
+            low_before = [r for r in rows if r["before_band"] not in ("medium", "high")]
+            pushed = sum(1 for r in low_before if r["after_band"] in ("medium", "high"))
+            print(f"\nLegitimate messages checked: {len(rows)}; already Medium or High from local analysis: "
+                  f"{len(rows) - len(low_before)}. Of the {len(low_before)} scored Low, pushed to Medium or High by "
+                  f"lookups (new false alarms): {pushed} ({100 * pushed / max(len(low_before), 1):.0f}%). "
+                  f"Lookup errors: {errors}.")
         else:
             print(f"\n{'Checked' if a.all else 'Missed by local analysis'}: {len(rows)}. "
                   f"{'Medium or High after lookups' if a.all else 'Caught after lookups (Medium or High)'}: {caught} "

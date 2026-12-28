@@ -68,6 +68,8 @@ def main(argv: list[str] | None = None) -> int:
         label, at = run.get("label", "?"), datetime.fromisoformat(run["run_at"])
         stats = Counter()
         prov_flag, new_vs_conf = Counter(), Counter()
+        alone, without = Counter(), Counter()
+        run_providers = sorted({o["provider"] for m in run["messages"] for o in m["observations"]})
         for m in run["messages"]:
             report, obs = m["report"], m["observations"]
             loc = local_only(report, current)
@@ -84,6 +86,13 @@ def main(argv: list[str] | None = None) -> int:
                 prov_flag[p] += 1
             for o in flagged:
                 new_vs_conf["confirming" if confirms(report, o["indicator"]) else "new"] += 1
+            for p in run_providers:    # each provider on its own, and all providers but that one (weighted)
+                only, _ = rescore(report, [o for o in obs if o["provider"] == p], proposed, brands,
+                                  user.trusted_authserv_ids, at)
+                rest, _ = rescore(report, [o for o in obs if o["provider"] != p], proposed, brands,
+                                  user.trusted_authserv_ids, at)
+                alone[p] += only["risk_band"] in MEDIUM_UP
+                without[p] += rest["risk_band"] in MEDIUM_UP
             for name, res in (("local", loc), ("current", cur), ("proposed", new)):
                 stats[f"{name}_medium_up"] += res["risk_band"] in MEDIUM_UP
             ti_rows = [c for c in new["contributions"] if c["rule_id"].startswith("TI-")]
@@ -105,6 +114,9 @@ def main(argv: list[str] | None = None) -> int:
               f"{new_vs_conf['confirming']}")
         print(f"  Medium or High ({good}):  local only {stats['local_medium_up']}  |  lookups unweighted "
               f"{stats['current_medium_up']}  |  lookups weighted {stats['proposed_medium_up']}   (of {n})")
+        for p in run_providers:
+            print(f"    {p:11} alone: {alone[p]:3}  |  all providers except {p}: {without[p]:3}   (local only "
+                  f"{stats['local_medium_up']}, all providers {stats['proposed_medium_up']})")
         changed = [r for r in rows if r["run"] == run_file.name and r["current"].split()[0] != r["proposed"].split()[0]]
         for r in changed:
             print(f"    band changes: {r['message']}: {r['current']} -> {r['proposed']} (flagged by {r['flagged_by'] or '-'})")

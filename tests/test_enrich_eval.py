@@ -85,4 +85,13 @@ def test_no_provider(monkeypatch, folder, tmp_path, capsys):
 def test_benign_label_reports_false_alarms(monkeypatch, folder, tmp_path, capsys):
     p = ScriptedProvider(default="malicious", name="vt", types={"domain"})
     run(monkeypatch, folder, tmp_path, p, "--label", "benign", "--sample")
-    assert "Pushed to Medium or High by lookups (false alarms): 1" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "pushed to Medium or High by lookups (new false alarms): 1" in out
+    assert "already Medium or High from local analysis: 0" in out
+
+
+def test_benign_summary_does_not_count_messages_already_flagged_locally(monkeypatch, folder, tmp_path, capsys):
+    p = ScriptedProvider(default="clean", name="vt", types={"domain"})
+    run(monkeypatch, folder, tmp_path, p, "--label", "benign", "--all")
+    out = capsys.readouterr().out
+    assert "(new false alarms): 0" in out
