@@ -139,3 +139,73 @@ Candidates for rc17, each needing its own measurement and a new round: display-n
 nowhere to enter credentials; how urgency wording combines with account-change wording in security alerts; OTX's
 weight.
 
+
+## After the round: rules 1.6.0-rc17 (2026-12-28)
+Round 31 in CALIBRATION.md fixed two hidden-text bugs and a notice-versus-request gap. The owner's security alerts went
+from 2 of 47 rated Medium (4.3%) to 1 (2.1%). P3 now passes. No other set changed beyond 3 of 6,432 phishing_pot
+samples. Validation is not re-run as a whole: these were bug fixes found by V2, and the full measurement is in round 31.
+
+## Study: third-party destinations in account and billing notices (2026-12-28)
+Question: how often do *genuine* account, security and billing notices send the reader to a site other than the
+sender's own, and does phishing use the same kinds of sites? This decides whether a relief such as "authenticated
+sender, link on a known platform" is safe. Tool: `tools/link_destinations.py` (no rule changes). For each message it
+asks two things. First, is it a notice? That is judged by wording. Second, where do its *action* links go? Action links
+are those whose text or path asks the reader to sign in, verify, pay, review or manage. Microsoft Safe Links wrappers
+are unwrapped first. "Same company, other domain" uses a short list of public ownership facts (for example a company's
+own short-link domain). The owner's mail was analysed in the private workspace and on the owner's PC; only
+categories and counts are recorded.
+
+**Genuine mail (owner's alerts, transactional mail and promotions):** 268 notices had action links.
+
+| Where the action links went | Notices | Rated Medium or above (rc17) |
+| --- | --- | --- |
+| Only the sender's own site | 208 | 2 (the remaining security alert; one promotion) |
+| Same company, other domain | 49 | 1 |
+| Billing platform | 2 | 0 |
+| Email-service click tracking | 4 | 0 |
+| Other genuine third party (training partner, calendar link, app deep link) | 5 | 0 |
+| Payment processor, identity provider, verification service, help desk, file host, shortener, platform redirect | 0 | — |
+
+So 11 of 268 (4.1%) went to a genuinely separate service, and none of those was flagged; 3 of the 268 were rated
+Medium in all. The public legitimate sets
+with headers hold almost no notices with action links (rspamd ham: 3; the templates link to placeholders), so they
+cannot answer the question.
+
+**Phishing using the same kinds of destination.** Counts are notices whose action links leave the sender's site, with
+rc17 caught (Medium or above). phishing_pot mixes phishing with spam.
+
+| Kind of destination | Genuine | phishing_pot (6,432 + 1,318 new) | EPVME (6,000, older) |
+| --- | --- | --- | --- |
+| Same company, other domain | 49 | 2 (free-mail senders) | 0 |
+| Billing platform | 2 | 0 | 0 |
+| Email-service click tracking | 4 | 50, caught 28 | 3, caught 1 |
+| Payment processor | 0 | 0 | 56 real PayPal links beside the fake one, caught 42 |
+| Identity provider | 0 | 7 decoy Microsoft links from iCloud senders, caught 5 | 2, caught 2 |
+| Free file, form or site host | 0 | 63, caught 54 | 3, caught 2 |
+| URL shortener | 0 | 34, caught 29 | 0 |
+| Redirect through a big platform (google.com/url, bing.com/ck) | 0 | 9, caught 5 | 1, caught 0 |
+| Other third party (mostly the attacker's own domain) | 5 | 443, caught 270 | 282, caught 230 |
+
+A hand check of the 48 click-tracked phishing_pot tuning-half messages found 30 phishing and 18 spam or newsletters.
+23 of the 30 phishing were caught (77%), so click tracking is not a weak spot compared with the 51% overall.
+
+**Findings**
+* **The remaining false alarm is isolated, and it is not a third-party case.** Its action links go to the sender's own
+  site. Its other links go to the same company's short-link domain and image server. The score comes from wording only:
+  a direct "update your account and payment information" with "immediately".
+* **Genuine notices rarely send people elsewhere.** When they do, the destination is usually the same company under
+  another domain (49), not a third-party platform (11). None of these was flagged, so no relief is needed for them.
+* **The real gap runs the other way: phishing sent through genuine platforms.** Security vendors report that a large
+  share of phishing now comes from real platforms: PayPal invoices and money requests, DocuSign, QuickBooks, Zendesk,
+  GitHub notifications. That mail passes SPF, DKIM and DMARC, and its links go to the platform itself. It looks exactly
+  like the genuine billing-platform pattern above. Our phishing sets hold almost none of it (phishing_pot has a few
+  Zendesk- and SurveyMonkey-sent messages), so detection of it is **not measured**. A relief for "authenticated sender
+  plus known-platform link" would reward this attack, so it is rejected.
+* **Rule candidates (not adopted; each needs a measured round):**
+  - for platform-sent notices, a phone number to call about a charge (callback phishing);
+  - a validation set of platform-abuse phishing;
+  - adding companies' own other domains to `brand_owned_domains` (this changes no score today).
+
+Limitations: notices and action links are found by wording, so some are missed. The ownership list is short and
+hand-made. The genuine side is one person's mailbox (268 notices). No genuine mail from identity providers,
+verification services or help desks was available.
