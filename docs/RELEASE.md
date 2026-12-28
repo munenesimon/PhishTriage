@@ -47,4 +47,6 @@ unreleased app build.
 * Exact dependency pinning (a lock file with hashes) for byte-for-byte reproducible installs; requirements currently
   give tested version ranges.
 * Signed tags and release artefacts.
-* No licence, by the maintainer's choice for now; until one is chosen, the code is not licensed for reuse.
+* Licence: the PhishTriage Evaluation Licence (LICENSE). Each release keeps LICENSE and the README licence section
+  unchanged unless the licence version changes. Third-party licences are listed before each release (see the
+  dependency lock file item).

@@ -64,3 +64,10 @@ def test_app_listens_only_on_this_computer():
     assert cfg["server"]["address"] == "127.0.0.1"
     assert cfg["server"]["enableXsrfProtection"] is True
     assert cfg["browser"]["gatherUsageStats"] is False
+
+
+def test_licence_file_is_present_and_names_the_holder():
+    text = (ROOT / "LICENSE").read_text(encoding="utf-8")
+    assert text.startswith("PhishTriage Evaluation Licence")
+    assert "Copyright (c) 2026 Simon Munene Kinyua. All rights reserved." in text
+    assert "{{" not in text

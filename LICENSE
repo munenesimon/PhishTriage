@@ -1,0 +1,125 @@
+PhishTriage Evaluation Licence
+Version 1.0
+
+Copyright (c) 2026 Simon Munene Kinyua. All rights reserved.
+
+This licence governs your use of PhishTriage. By downloading, installing or using
+the Software, you agree to it. If you do not agree, do not use the Software.
+
+1. Definitions
+
+   "Software" means the PhishTriage source code, detection rules and scoring
+   configuration, documentation, calibration notes, images and any other material
+   in this repository or in a PhishTriage release, other than Third-Party Components.
+
+   "Third-Party Components" means software and data by other authors that the
+   Software uses or refers to, such as Python packages listed in the requirements
+   files, ClamAV, YARA and GeoLite2 databases.
+
+   "Evaluation" means installing and running the Software to assess whether it
+   meets your needs, including analysing sample or test emails and, within your
+   own organisation, a limited number of real emails for that assessment.
+
+   "Evaluation Period" means 90 days from the day you first
+   install the Software.
+
+   "You" means the individual or the organisation on whose behalf the Software is
+   used.
+
+2. Licence grant
+
+   Subject to this licence, the copyright holder grants you a limited, personal,
+   non-exclusive, non-transferable, non-sublicensable and revocable licence to
+   download, install and run the Software on computers you control, solely for
+   Evaluation during the Evaluation Period,
+   and, for an individual acting only on their own behalf, for personal,
+   non-commercial learning and research without a time limit ("Personal Use").
+
+   You may make the copies reasonably needed for Evaluation, such as installations
+   and backups, and you may change local configuration settings.
+
+3. Restrictions
+
+   Except as this licence expressly allows, you must not:
+
+   a. use the Software in production, meaning as part of the ongoing security
+      operations of any organisation, or use it for Evaluation after the
+      Evaluation Period ends;
+   b. use the Software for any commercial purpose, including providing services
+      to others for a fee;
+   c. copy, distribute, publish, sell, rent, lend or sublicense the Software, in
+      whole or in part, whether changed or unchanged;
+   d. offer the Software, or its functions, to others as a hosted or managed
+      service;
+   e. modify the Software, or create works based on it, except for local
+      configuration changes and changes made only to test it during Evaluation,
+      which you must not distribute;
+   f. use the Software, its rules or its documentation to build or train a
+      competing product;
+   g. remove or alter any copyright, licence or attribution notice.
+
+4. Third-Party Components
+
+   Third-Party Components are licensed under their own terms, not under this
+   licence. Nothing in this licence limits rights you have under those terms.
+
+5. External services
+
+   Optional lookups use services such as VirusTotal, AbuseIPDB, AlienVault OTX and
+   URLScan through accounts and API keys that you provide. Your use of those
+   services is governed by their own terms, and you are responsible for complying
+   with them, including any limits on commercial use.
+
+6. Feedback
+
+   If you send suggestions, bug reports or other feedback, the copyright holder
+   may use them for any purpose without obligation to you.
+
+7. Ownership
+
+   The Software is licensed, not sold. The copyright holder keeps all rights,
+   title and interest in the Software, including all intellectual property
+   rights. No rights are granted by implication. The name "PhishTriage" may not be
+   used to name or promote other products without written permission.
+
+8. Viewing on GitHub
+
+   If the Software is published in a public GitHub repository, GitHub's Terms of
+   Service allow other GitHub users to view and fork it on GitHub. That permission
+   comes from GitHub's terms, not from this licence, and grants no further rights.
+
+9. Termination
+
+   The licence for Evaluation ends automatically at the end of the Evaluation
+   Period. Personal Use continues until this licence is ended under this
+   section. Either licence ends automatically if you breach this licence. The copyright holder may also end it by notice. When
+   it ends, you must stop using the Software and delete all copies in your
+   possession, except reports you produced with it, which you may keep.
+
+10. No warranty
+
+    The Software is provided "as is", without warranty of any kind, express or
+    implied, including warranties of merchantability, fitness for a particular
+    purpose and non-infringement. PhishTriage is a triage aid: its risk scores and
+    findings are not a guarantee that a message is safe or malicious, and they do
+    not replace your own judgement, your email provider's protections or
+    professional advice.
+
+11. Limitation of liability
+
+    To the fullest extent permitted by law, the copyright holder is not liable for
+    any indirect, incidental, special, consequential or punitive damages, or for
+    any loss of data, profits, revenue or business, arising from or related to the
+    Software or this licence, even if advised of the possibility. The copyright
+    holder's total liability under this licence is limited to the amount you paid
+    for the Software, if any.
+
+12. Commercial licences
+
+    Production use, commercial use, redistribution and any use beyond this licence
+    require a separate written licence. Contact: munenesimon254@gmail.com.
+
+13. Governing law
+
+    This licence is governed by the laws of Kenya, and the courts of
+    Kenya have jurisdiction over any dispute arising from it.

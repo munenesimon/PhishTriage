@@ -29,7 +29,7 @@ Rule-based and transparent: no ML, chatbot, cloud account or API key needed for 
   payloads). The IP Locator works offline, with optional GeoLite2 country and network notes.
 * **Phase 8 so far:** all untrusted parsing in an isolated worker (Windows Job Object at Low integrity, failing
   closed), investigations kept when files cannot be written, failure-path and fuzz tests, CI on Linux and Windows,
-  dependency audit, and [`SECURITY.md`](SECURITY.md). Still open: a dependency lock file, signed releases, a licence.
+  dependency audit, and [`SECURITY.md`](SECURITY.md). Still open: a dependency lock file and signed releases. Licence: [proprietary evaluation licence](LICENSE).
   See `docs/ISSUES.md`.
 
 A risk band is a triage aid, never a verdict. Missing or unknown results are not evidence a message is safe.
@@ -100,3 +100,20 @@ problem privately are in [`SECURITY.md`](SECURITY.md). Releases follow [`docs/RE
 `reports/` JSON and PDF reports, `config/` settings, logging and rules file,
 `integrations/` threat-intelligence providers, `jobs/` background enrichment, `tools/` corpus builder and evaluator,
 `tests/` synthetic fixtures only.
+
+## Licence
+
+PhishTriage is proprietary software: © 2026 Simon Munene Kinyua. All rights reserved. It is available under the
+[PhishTriage Evaluation Licence](LICENSE):
+
+- **Organisations** may install and evaluate it for 90 days, including on a limited number of their own real emails.
+- **Individuals** may use it for personal, non-commercial learning and research, with no time limit.
+- **Production or commercial use, redistribution, hosting it as a service and changes beyond local testing** need a
+  separate commercial licence. Contact munenesimon254@gmail.com.
+
+Third-party components (the Python packages in the requirements files, ClamAV, YARA, GeoLite2) keep their own licences.
+Lookup services (VirusTotal, AbuseIPDB, OTX, URLScan) are used with your own accounts and under their own terms,
+including any limits on commercial use.
+
+**Contributions:** bug reports and security reports are welcome (see [`SECURITY.md`](SECURITY.md)). Code contributions
+are not accepted without a written contributor agreement, so that the licensing stays with the copyright holder.
