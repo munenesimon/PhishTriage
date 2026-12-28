@@ -68,4 +68,40 @@ Both failures were fixed in rc16 (CALIBRATION.md round 30), so the round restart
 | P3 legitimate Medium or High at most 3% | Pass on SpaPhish legitimate: 1.5% (10 of 664) |
 | P4 phishing at least 50% without lookups | **Fail** on SpaPhish phishing: 15.3% (112 of 731). Recorded as a known limitation: Spanish phishing, text only |
 | V1, V2 payments and security alerts | Waiting for the owner's Gmail Updates export |
-| V6 lookups | Waiting for recent phishing with headers; reported as limited by data if none arrives |
+| P1 on phishing_pot (new samples) | Pass: 2 of 1,318 refused by the documented 25 MB size limit, none by a parsing failure |
+| P4 on phishing_pot, hand-labelled phishing | Pass, narrowly: 51.3% (20 of 39); with 39 messages the true rate is roughly 35% to 67% |
+| P5 lookups add no new false alarms | Pass: 0 of 47 legitimate messages scored Low were moved by lookups |
+| P6 per-provider results | Reported below |
+| V1, V2 payments and security alerts | Waiting for the owner's Gmail Updates export |
+
+### V3: recent phishing with headers (phishing_pot, added 2026-12-11 to 2026-12-26)
+phishing_pot is CC BY-NC 4.0. On the owner's decision it is used here for internal testing only: no email content is
+in PhishTriage and only aggregate results are reported. 1,318 samples, dated October to December 2026, every one
+with Received and Authentication-Results headers. A random sample of 150 was labelled by hand:
+
+| Category | Messages | Medium or High (rc16) |
+| --- | --- | --- |
+| Credential, account and payment phishing, and advance-fee fraud | 39 | 51.3% |
+| Prize and survey scams | 19 | 36.8% |
+| Online-casino spam | 78 | 10.3% |
+| Other marketing spam | 14 | 21.4% |
+
+More than half of the trap's recent traffic is casino spam from throwaway domains that pass DMARC, with nothing to
+spoof and no request to make; PhishTriage is not built to catch it. Gap found: look-alike brand names in the sender's
+display name (a Cyrillic letter in "Ledger", hidden tag characters in "Coinbase") are not flagged.
+
+### V6: lookups (owner's PC, 2026-12-28 09:36 and 09:51 UTC)
+20 of the 39 hand-labelled phishing messages (the tool's default limit) and 50 of the owner's promotions; VirusTotal,
+AlienVault OTX and AbuseIPDB, weighted by consensus, attribution and age (URLScan not used: no URLs were approved).
+
+| Lookups | Phishing Medium or High (of 20) | Legitimate Medium or High (of 50) |
+| --- | --- | --- |
+| None (local only) | 11 | 3 (all three already Medium locally) |
+| All providers | 14 | 3 |
+| VirusTotal only | 14 | 3 |
+| All except VirusTotal | 11 | 3 |
+| OTX only / AbuseIPDB only | 11 / 11 | 3 / 3 |
+
+Provider hits on phishing: 5 new evidence, 5 confirming a local finding. OTX flagged 2 phishing and 4 legitimate
+messages without changing any band; AbuseIPDB flagged none. In this sample all of the lookups' value comes from
+VirusTotal.
