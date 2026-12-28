@@ -644,7 +644,7 @@ Spanish phishing stays a known limitation: 15.3% caught on this text-only set, f
 messages would also carry sender and authentication evidence that this set does not have.
 
 ## Round 31: rules 1.6.0-rc17, false alarms on the owner's security alerts
-Rollback point: branch `baseline-rules-1.6.0-rc15` (rc16 is the commit before this round). The owner's 47 genuine
+Rollback point: branch `baseline-rules-1.6.0-rc16`. The owner's 47 genuine
 security alerts (analysed in the private workspace; only counts and rule IDs recorded) had 2 rated Medium under rc16.
 Two bugs and one gap caused them:
 
