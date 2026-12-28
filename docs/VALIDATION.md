@@ -105,3 +105,15 @@ AlienVault OTX and AbuseIPDB, weighted by consensus, attribution and age (URLSca
 Provider hits on phishing: 5 new evidence, 5 confirming a local finding. OTX flagged 2 phishing and 4 legitimate
 messages without changing any band; AbuseIPDB flagged none. In this sample all of the lookups' value comes from
 VirusTotal.
+
+### Supplementary: transactional and security templates (not counted towards the criteria)
+Templates, not delivered mail, so they support V1 and V2 but do not replace them. MailPace templates (MIT; welcome,
+confirmation, password reset, receipt, security alert, account deleted) sent as MailPace from mailpace.com; Supabase
+Auth templates (Apache-2.0; 14 distinct snippets from its documentation) sent as an app whose sign-in links point to
+its Supabase project. 20 messages, 2 Medium (10%), none High.
+
+Both Medium results are security notices ("Wasn't you? Reset your password", "reset your password and contact support
+immediately"): CNT-001 (14) plus CNT-003 (6) reaches 20 although neither message has any link, attachment or form.
+Candidate for rc17, to be measured against phishing first (some scams ask the reader to phone instead): count
+credential-request wording for less when the message offers nowhere to enter credentials.
+
