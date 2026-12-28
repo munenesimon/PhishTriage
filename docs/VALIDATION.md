@@ -67,12 +67,12 @@ Both failures were fixed in rc16 (CALIBRATION.md round 30), so the round restart
 | P2 no legitimate High | Pass on SpaPhish legitimate (0 of 664) |
 | P3 legitimate Medium or High at most 3% | Pass on SpaPhish legitimate: 1.5% (10 of 664) |
 | P4 phishing at least 50% without lookups | **Fail** on SpaPhish phishing: 15.3% (112 of 731). Recorded as a known limitation: Spanish phishing, text only |
-| V1, V2 payments and security alerts | Not run: the owner chose not to export this mail. Covered only by templates (below) |
 | P1 on phishing_pot (new samples) | Pass: 2 of 1,318 refused by the documented 25 MB size limit, none by a parsing failure |
 | P4 on phishing_pot, hand-labelled phishing | Pass, narrowly: 51.3% (20 of 39); with 39 messages the true rate is roughly 35% to 67% |
 | P5 lookups add no new false alarms | Pass: 0 of 47 legitimate messages scored Low were moved by lookups |
 | P6 per-provider results | Reported below |
-| V1, V2 payments and security alerts | Not run: the owner chose not to export this mail. Covered only by templates (below) |
+| V1 payments and receipts | Not run: the owner chose not to export this mail. Covered only by templates (below) |
+| V2 security alerts (owner's mail, 47) | P2 pass (no High); **P3 fail, narrowly**: 2 of 47 Medium (4.3%; with 47 messages roughly 1% to 14%) |
 
 ### V3: recent phishing with headers (phishing_pot, added 2026-12-11 to 2026-12-26)
 phishing_pot is CC BY-NC 4.0. On the owner's decision it is used here for internal testing only: no email content is
@@ -118,11 +118,14 @@ Candidate for rc17, to be measured against phishing first (some scams ask the re
 credential-request wording for less when the message offers nowhere to enter credentials.
 
 ## Round closed (2026-12-28, rules 1.6.0-rc16)
-The round is closed without V1 and V2: the owner chose not to export payment and security mail. Every other criterion
-passed on rc16, P4 narrowly and on a small sample. Release notes carry these known limitations:
+The round is closed without V1: the owner chose not to export payment mail. V2 ran afterwards on 47 of the owner's own
+security alerts (analysed in the private workspace; only counts and rule IDs recorded) and failed P3 narrowly. Every
+other criterion passed on rc16, P4 narrowly and on a small sample. Release notes carry these known limitations:
 
-* **Payments and security alerts were tested on templates only.** On templates, security notices with "reset your
-  password" and "immediately" reach Medium even with no link (2 of 20).
+* **Genuine security alerts can reach Medium.** 2 of the owner's 47 security alerts (4.3%) did: "change your account
+  details" (CNT-002) or hidden HTML text (CNT-010), each with "immediately" (CNT-003); both had links and passed SPF,
+  DKIM and DMARC. On templates, 2 of 20 security notices did the same with no link at all. Payment mail was tested
+  on templates only.
 * **Spanish phishing is largely missed** on text-only data: 15.3% (SpaPhish), against 51.3% on recent phishing with
   headers.
 * **Recent phishing detection is about half:** 51.3% of hand-labelled credential, account and payment phishing (39
@@ -133,5 +136,6 @@ passed on rc16, P4 narrowly and on a small sample. Release notes carry these kno
 * **Messages over 25 MB are refused** by design.
 
 Candidates for rc17, each needing its own measurement and a new round: display-name homoglyphs; credential wording with
-nowhere to enter credentials; OTX's weight.
+nowhere to enter credentials; how urgency wording combines with account-change wording in security alerts; OTX's
+weight.
 
