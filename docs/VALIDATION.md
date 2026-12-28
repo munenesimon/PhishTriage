@@ -67,12 +67,12 @@ Both failures were fixed in rc16 (CALIBRATION.md round 30), so the round restart
 | P2 no legitimate High | Pass on SpaPhish legitimate (0 of 664) |
 | P3 legitimate Medium or High at most 3% | Pass on SpaPhish legitimate: 1.5% (10 of 664) |
 | P4 phishing at least 50% without lookups | **Fail** on SpaPhish phishing: 15.3% (112 of 731). Recorded as a known limitation: Spanish phishing, text only |
-| V1, V2 payments and security alerts | Waiting for the owner's Gmail Updates export |
+| V1, V2 payments and security alerts | Not run: the owner chose not to export this mail. Covered only by templates (below) |
 | P1 on phishing_pot (new samples) | Pass: 2 of 1,318 refused by the documented 25 MB size limit, none by a parsing failure |
 | P4 on phishing_pot, hand-labelled phishing | Pass, narrowly: 51.3% (20 of 39); with 39 messages the true rate is roughly 35% to 67% |
 | P5 lookups add no new false alarms | Pass: 0 of 47 legitimate messages scored Low were moved by lookups |
 | P6 per-provider results | Reported below |
-| V1, V2 payments and security alerts | Waiting for the owner's Gmail Updates export |
+| V1, V2 payments and security alerts | Not run: the owner chose not to export this mail. Covered only by templates (below) |
 
 ### V3: recent phishing with headers (phishing_pot, added 2026-12-11 to 2026-12-26)
 phishing_pot is CC BY-NC 4.0. On the owner's decision it is used here for internal testing only: no email content is
@@ -116,4 +116,22 @@ Both Medium results are security notices ("Wasn't you? Reset your password", "re
 immediately"): CNT-001 (14) plus CNT-003 (6) reaches 20 although neither message has any link, attachment or form.
 Candidate for rc17, to be measured against phishing first (some scams ask the reader to phone instead): count
 credential-request wording for less when the message offers nowhere to enter credentials.
+
+## Round closed (2026-12-28, rules 1.6.0-rc16)
+The round is closed without V1 and V2: the owner chose not to export payment and security mail. Every other criterion
+passed on rc16, P4 narrowly and on a small sample. Release notes carry these known limitations:
+
+* **Payments and security alerts were tested on templates only.** On templates, security notices with "reset your
+  password" and "immediately" reach Medium even with no link (2 of 20).
+* **Spanish phishing is largely missed** on text-only data: 15.3% (SpaPhish), against 51.3% on recent phishing with
+  headers.
+* **Recent phishing detection is about half:** 51.3% of hand-labelled credential, account and payment phishing (39
+  messages, roughly 35% to 67%); prize and survey scams 36.8%; online-casino spam 10.3%.
+* **Look-alike brand names in the sender's display name** (homoglyphs, hidden characters) are not flagged.
+* **Lookups:** VirusTotal raised phishing caught from 11 to 14 of 20 with no new false alarms; OTX and AbuseIPDB added
+  nothing in this sample.
+* **Messages over 25 MB are refused** by design.
+
+Candidates for rc17, each needing its own measurement and a new round: display-name homoglyphs; credential wording with
+nowhere to enter credentials; OTX's weight.
 
