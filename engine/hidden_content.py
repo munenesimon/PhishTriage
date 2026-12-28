@@ -274,7 +274,8 @@ def decoded_texts(text: str, where: str, max_items: int = 10) -> list[dict[str, 
 
 
 
-URLISH = re.compile(r"(?i)\b(https?://|www\.)|@[a-z0-9-]+\.[a-z]{2,}")
+# A hidden web address is scored; an e-mail address is not a link (preview lines often name the account).
+URLISH = re.compile(r"(?i)\b(https?://|www\.)")
 WORD_SPLIT = re.compile("[A-Za-z0-9][" + "".join(INVISIBLE) + "]+[A-Za-z0-9]")
 
 
@@ -287,9 +288,12 @@ def analyze_hidden(ctx: Any) -> tuple[list[Any], dict[str, Any]]:
     for rec in ctx.parsed.messages:
         at = "" if rec.path == "0" else f" (nested message {rec.path})"
         if rec.html_source:
+            seen: set[str] = set()            # templates often write the same preview line twice, hidden two ways
             for item in html_hidden_text(rec.html_source):
                 summary["hidden_text"].append({**item, "where": item["where"] + at})
-                if item["technique"] != "HTML comment":
+                key = " ".join(item["text"].split()).lower()
+                if item["technique"] != "HTML comment" and key not in seen:
+                    seen.add(key)
                     per_message[rec.path] = per_message.get(rec.path, 0) + item["chars"]
         for label, text in (("subject", rec.subject), ("plain-text body", rec.text_body), ("HTML body", rec.html_visible_text)):
             counts = invisible_characters(text or "")

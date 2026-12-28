@@ -207,13 +207,19 @@ _COMPILED = [(rid, title, sev, why, [re.compile(p, re.IGNORECASE) for p in pats]
 # Request rules (credentials, codes) must not fire on notices that only REPORT a change, PROMISE never to ask, or offer
 # an option. Judged per sentence; a sentence that also carries a request cue ('please', 'click', 'must') still counts.
 REQUEST_RULES = {"CNT-001", "CNT-005"}
+# CNT-002's change-of-details pattern is a request too ("update your payment details"); security alerts that report a
+# change ("if you didn't update your payment information") are notices. Its other patterns are not request-shaped.
+REQUEST_PATTERNS = {"CNT-002": {0}}
 NOT_A_REQUEST = re.compile(
     r"(?i)\b(never|will not|won't|do not|don't|would never)\s+(ask|request|e-?mail|call|text|send|contact)\b"
     r"|\b(successfully|has been|have been|was|were|you've|you have)\s+(\w+\s+){0,2}?"
     r"(reset|changed|updated|verified|confirmed|re-?activated|renewed|registered)\b"
     r"|\b(at any time|whenever you (like|want|wish)|if you (ever )?wish)\b"
     r"|\byou (recently |just )?(requested|asked) (to|for|a|that)\b"
-    r"|\bno (further )?action (is )?(required|needed)\b")
+    r"|\bno (further )?action (is )?(required|needed)\b"
+    r"|\bif (you )?(did not|didn't|didn’t|have not|haven't|haven’t)\s+(\w+\s+){0,2}?(make|made|request|requested|authori[sz]e|"
+    r"recogni[sz]e|update|updated|change|changed|do|sign)\b"
+    r"|\bif (this|that|it) (was not|wasn't|wasn’t) you\b")
 REQUEST_CUE = re.compile(r"(?i)\b(please|kindly|click|tap|follow the link|must|required to|need to|immediately|now)\b")
 
 
@@ -242,9 +248,10 @@ def analyze_content(ctx: AnalysisContext) -> list[Finding]:
         for rec in ctx.parsed.messages:
             body = "\n".join(p for p in (rec.subject, rec.text_body, rec.html_visible_text) if p)
             body = body[:200_000]
-            for pat in patterns:
+            for i, pat in enumerate(patterns):
                 for m in pat.finditer(body):
-                    if rule_id in REQUEST_RULES and not _is_request(body, m):
+                    checked = rule_id in REQUEST_RULES or i in REQUEST_PATTERNS.get(rule_id, ())
+                    if checked and not _is_request(body, m):
                         continue                    # a notice, a promise or an option, not a request: try the next match
                     if len(hits) < cap:
                         hits.append({"phrase": " ".join(m.group(0).split())[:120], "context": _context(body, m)})

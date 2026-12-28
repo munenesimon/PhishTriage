@@ -642,3 +642,30 @@ ones; they involved the same phrases.
 
 Spanish phishing stays a known limitation: 15.3% caught on this text-only set, far below the 50% criterion. Real
 messages would also carry sender and authentication evidence that this set does not have.
+
+## Round 31: rules 1.6.0-rc17, false alarms on the owner's security alerts
+Rollback point: branch `baseline-rules-1.6.0-rc15` (rc16 is the commit before this round). The owner's 47 genuine
+security alerts (analysed in the private workspace; only counts and rule IDs recorded) had 2 rated Medium under rc16.
+Two bugs and one gap caused them:
+
+* **Hidden-text "links" included e-mail addresses.** CNT-010 scored hidden text as a hidden link when it held an
+  address such as `you@example.com`; preview lines often name the account. Now only `http(s)://` and `www.` count.
+* **The same hidden preview line counted twice.** Templates often write it twice, once `display:none` and once
+  `font-size:0`, so a 519-character line counted as 1,038 and passed the 600-character "long" threshold. Identical
+  hidden text now counts once per message.
+* **A change notice read as a change request.** CNT-002's "update your account/payment details" now uses the same
+  request-or-notice check as CNT-001 and CNT-005, and that check also recognises "if you didn't make/update/change…"
+  and "if this wasn't you".
+
+| Set | rc16 | rc17 |
+| --- | --- | --- |
+| Owner's security alerts (47) | 2 Medium; CNT-010 scored on 7 | 1 Medium; CNT-010 scored on 0 |
+| All earlier legitimate public sets (~45,000), SpaPhish legitimate, templates | | unchanged |
+| Owner's promotions / transactional (own machine) | 2.2% / 2.4% | unchanged, no message changed band |
+| phishing_pot tuning half | 52.24% | 52.19% (3 of 6,432 fewer) |
+| Recent phishing_pot (1,316), SpaPhish phishing, Nazario, EPVME, advance-fee | | unchanged |
+
+The alert still rated Medium asks the reader to "update your account and payment information" (a call to action,
+not a notice) and says "immediately": the same words as subscription phishing. Measured separately, 26 of the 47
+genuine alerts pass DMARC with every link on the sender's own domain, against 0 of 58 hand-labelled recent phishing
+and scams; this one has four links to another domain, so it would not qualify. Not changed in this round.
