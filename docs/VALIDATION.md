@@ -42,4 +42,30 @@ or fixed in rc16, after which every set is run again. No threshold is changed af
 
 ## Results
 
-To be filled in when the round is run.
+### Sources received
+| Source | Licence | Use |
+| --- | --- | --- |
+| SpaPhish (Mendeley Data, DOI 10.17632/hz2d6gz7pc.5) | CC BY 4.0 | V3 Spanish phishing (731) and V5 Spanish legitimate (664); text-only rebuild, no sender headers |
+| Zenodo 23954793, v4 | CC BY 4.0 | All 2,000 are synthetic, from 36 templates: supplementary only, not evidence |
+| EPVME | GPL-3.0, "for research purpose" | Not used: it is the evidence behind rc15's SND-005 change |
+| Kled.ai payment-redirect scams | Commercial, by request | Not used: phone screenshots, not email files |
+
+### rc15 (2026-12-28)
+| Criterion | Result |
+| --- | --- |
+| P1 no crash or refusal | Pass: 3,395 messages, none refused |
+| P2 no legitimate High | **Fail**: 3 of 664 SpaPhish legitimate (two link bugs) |
+| P3 legitimate Medium or High at most 3% | Pass: SpaPhish legitimate 2.4% |
+| P4 phishing at least 50% without lookups | **Fail**: SpaPhish phishing 4.7% |
+
+Both failures were fixed in rc16 (CALIBRATION.md round 30), so the round restarts on rc16.
+
+### rc16 (2026-12-28)
+| Criterion | Result |
+| --- | --- |
+| P1 no crash or refusal | Pass |
+| P2 no legitimate High | Pass on SpaPhish legitimate (0 of 664) |
+| P3 legitimate Medium or High at most 3% | Pass on SpaPhish legitimate: 1.5% (10 of 664) |
+| P4 phishing at least 50% without lookups | **Fail** on SpaPhish phishing: 15.3% (112 of 731). Recorded as a known limitation: Spanish phishing, text only |
+| V1, V2 payments and security alerts | Waiting for the owner's Gmail Updates export |
+| V6 lookups | Waiting for recent phishing with headers; reported as limited by data if none arrives |

@@ -119,7 +119,41 @@ _ADDITIONS: dict[str, list[str]] = {
         '\\b(eligible|qualif(y|ied))\\s+for\\s+(a\\s+)?(tax\\s+)?refund\\b',
     ],
 }
-RULES = [(rid, title, sev, why, pats + _ADDITIONS.get(rid, [])) for rid, title, sev, why, pats in RULES] + [
+# Round 30 (rules rc16): Spanish versions of the lures the English rules cover, written from half A of SpaPhish
+# (hashes 0-7) and judged on half B and every legitimate set. Accents are optional because they are often dropped.
+_SPANISH: dict[str, list[str]] = {
+    "CNT-001": [
+        r"\b(verifi(que|ca|car)|confirm(e|a|ar)|valid(e|a|ar))\s+(su|tu|sus|tus)\s+(cuenta|contrase[ñn]a|credenciales|datos\s+de\s+acceso)\b",
+        r"\b(inici(e|a)|ingres(e|a))\s+sesi[óo]n\s+para\s+(verificar|confirmar|restaurar|reactivar|desbloquear)\b",
+        r"\b(restaur(ar|e)|desbloque(ar|e))\s+(su|tu)\s+(cuenta|acceso)\b",
+    ],
+    "CNT-002": [
+        r"\bno\s+(pudimos|hemos\s+podido|se\s+pudo)\s+(procesar|renovar|cobrar|completar)\s+(su|tu|el)\s+(pago|suscripci[óo]n|cobro)",
+        r"\b(actualic(e|a)|actualiz(a|ar))\s+(su|tu)\s+(m[ée]todo|informaci[óo]n|datos)\s+de\s+(pago|facturaci[óo]n)\b",
+    ],
+    "CNT-003": [
+        r"\b(su|tu)\s+(cuenta|suscripci[óo]n|membres[íi]a|servicio)\s+(ha\s+)?(sido\s+)?(caducad[oa]|expirad[oa]|suspendid[oa]|bloquead[oa]|cancelad[oa]|eliminad[oa]|restringid[oa])",
+        r"\bser[áa]n?\s+(eliminad|bloquead|suspendid|borrad|desactivad)[oa]s?\b",
+        r"\b[úu]ltim[oa]\s+(alerta|advertencia|aviso|recordatorio|oportunidad)\b",
+        r"\b(en|dentro\s+de)\s+(las\s+pr[óo]ximas\s+)?(24|48|72)\s+horas\b",
+        r"\b(acci[óo]n\s+requerida|requiere\s+su\s+atenci[óo]n\s+inmediata)\b",
+    ],
+    "CNT-007": [
+        r"\b(has|ha)\s+(sido\s+(seleccionad|elegid)[oa]|ganado)\b",
+        r"\bfelicidades\b[^.\n]{0,60}\b(ganador|ganadora|premio|seleccionad[oa]|elegid[oa])\b",
+        r"\breclam(a|e|ar)\s+(su|tu)\s+(premio|regalo|recompensa|reembolso)\b",
+    ],
+    "CNT-013": [
+        r"\btienes?\s+\(?\d+\)?\s+(paquete|mensaje|env[íi]o)s?\b",
+        r"\b(su|tu)\s+(paquete|env[íi]o|pedido)\s+(est[áa]|ha\s+sido|fue)\s+(detenido|retenido|en\s+espera|esperando|suspendid[oa])",
+        r"\bpaquete\s+esperando(\s+ser\s+entregado)?\b",
+        r"\b(entrega|env[íi]o)\s+(del\s+paquete\s+)?(suspendid[oa]|fallid[oa]|pendiente|detenid[oa])\b",
+        r"\bno\s+(pudimos|hemos\s+podido)\s+entregar\b",
+        r"\b(programe|programa|confirme|confirma)\s+(su|tu)\s+entrega\b",
+    ],
+}
+
+RULES = [(rid, title, sev, why, pats + _ADDITIONS.get(rid, []) + _SPANISH.get(rid, [])) for rid, title, sev, why, pats in RULES] + [
     ("CNT-014", "Account-security alert wording", Severity.LOW,
      "The text warns of unusual sign-in activity or a login from a new device. Real services send such alerts too, so "
      "this only adds weight; check where the message really comes from and never sign in through its links.",

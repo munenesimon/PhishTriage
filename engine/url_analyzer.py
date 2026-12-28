@@ -28,6 +28,8 @@ def _is_rewriter(host: str) -> bool:
 DANGEROUS_SCHEMES = {"javascript", "data", "vbscript", "file"}
 # Images, stylesheets, scripts and fonts are resources, not pages: a word like "account" in their path is not a
 # sign-in link (mail clients list image addresses in the plain-text body, so they also appear as text).
+SOCIAL_PROFILE_SITES = {"facebook.com", "instagram.com", "twitter.com", "x.com", "linkedin.com", "tiktok.com",
+                        "youtube.com", "pinterest.com", "threads.net", "t.me", "wa.me"}
 STATIC_RESOURCE = re.compile(r"\.(?:png|jpe?g|gif|svg|webp|ico|bmp|tiff?|css|js|woff2?|ttf|eot|otf|mp4|webm|mp3)$", re.IGNORECASE)
 LOGIN_WORDS = re.compile(r"(log-?in|sign-?in|verify|secure|account|update|password|webmail|auth)", re.IGNORECASE)
 ANCHOR_URLISH = re.compile(r"^(?:https?://)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?::\d+)?(?:[/?#]\S*)?$", re.IGNORECASE)
@@ -82,7 +84,9 @@ def analyze_urls(ctx: AnalysisContext) -> list[Finding]:
     remote_refs: list[str] = []
 
     for u in ctx.parsed.urls:
-        ref, grp = f"url:{u.index}", f"url:{u.index}"
+        # Findings about the same site form one signal: many links to one site count once in full, then x0.25.
+        site = (registrable_domain(u.host) if u.host else "") or u.host or str(u.index)
+        ref, grp = f"url:{u.index}", f"url-site:{site}"
         active = [s for s in u.sources if s in ("html:a", "html:area", "html:form", "html:iframe")]
         try:
             parts = urlsplit(u.url)
@@ -177,7 +181,10 @@ def analyze_urls(ctx: AnalysisContext) -> list[Finding]:
                                ref, EvidenceStatus.VERIFIED,
                                {"url": u.url[:200], "host": host, "platform": platform,
                                 "link_text": (u.anchor_texts or [""])[0][:80]}, signal_group=grp))
-        disguise = "" if _is_rewriter(host) else _domain_in_path(parts.path or "", reg)
+        # Not on social-media profiles (facebook.com/shop.co is a user name) or static files (an S3 bucket named after
+        # the company holding its logo): a disguise needs a page someone is meant to open.
+        disguise = "" if (_is_rewriter(host) or reg in SOCIAL_PROFILE_SITES or STATIC_RESOURCE.search(parts.path or "")) \
+            else _domain_in_path(parts.path or "", reg)
         if disguise and (active or "text" in u.sources):
             out.append(Finding("URL-018", Category.URL, Severity.MEDIUM, "Link path is dressed up as a different domain",
                                f"The link goes to {host}, but its path starts with '{disguise}', which reads like a web "

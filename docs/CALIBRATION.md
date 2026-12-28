@@ -609,3 +609,36 @@ Withdrawn during measurement: "N% of the total" without an offer to the reader (
   the signatures that would show the provider sending for the brand; on current promotions the rate is 2.2%.
 * Link text naming another site while the link goes to the sender's own domain: exempting it would also exempt an
   attacker writing a brand name over a link to the attacker's own sending domain.
+
+## Round 30: rules 1.6.0-rc16, from the RC15 validation round
+Rollback point: branch `baseline-rules-1.6.0-rc15`. The validation round (docs/VALIDATION.md) failed two criteria on
+SpaPhish (CC BY 4.0; 1,395 real Spanish emails, 2014 to 2025, mostly 2024 to 2025; subject, body and link targets,
+no sender headers, rebuilt as plain-text messages with their links listed): three legitimate emails rated High, and
+4.7% of phishing caught. Both were fixed in rc16. Spanish wording was written from SpaPhish half A (hashes 0 to 7) and
+judged on half B (8 to f). While narrowing two patterns, three half-B false alarms were seen alongside the half-A
+ones; they involved the same phrases.
+
+**Changed**
+* **Link findings are grouped by site**, not by link: many links to one site count once in full, then x0.25. Five
+  signature icons or four FAQ pages on one host no longer add up to High.
+* **URL-018** (link path dressed up as a different domain) no longer fires on social-media profile names
+  (`facebook.com/shop.co`) or on static files such as images in an S3 bucket named after the company's domain.
+* **Spanish wording** added to existing rules, at the same weights as the English wording: CNT-013 (parcel waiting or
+  held), CNT-002 (payment could not be processed, update your payment method), CNT-003 (account or subscription expired,
+  will be deleted, last warning, within 24 hours), CNT-001 (verify your account or password, sign in to verify), CNT-007
+  (you have been selected or have won, claim your prize). Withdrawn while measuring: "verify your identity", "verify
+  your details", "reactivate your account" and "payment declined", which are everyday wording in Spanish bank and
+  subscription notices.
+
+| Set | Messages | rc15 Medium or High | rc16 |
+| --- | --- | --- | --- |
+| SpaPhish phishing, half A / half B | 392 / 339 | 5.4% / 3.8% | 16.1% / 14.5% |
+| SpaPhish legitimate, half A / half B | 342 / 322 | 2.6% (1 High) / 2.2% (2 High) | 1.8% / 1.2%, no High |
+| All earlier legitimate public sets (~45,000) | | | 14 fewer false alarms, none new |
+| phishing_pot tuning half | 6,432 | 52.7% | 52.2% (repeated links count once) |
+| Nazario phishing (text only) | 1,565 | 37.3% | 37.2% |
+| User's promotions / transactional (own machine) | 1,705 / 41 | 2.2% / 2.4% | unchanged, no message changed band |
+| Zenodo v4, synthetic phishing / safe (supplementary) | 1,000 / 1,000 | 25.9% / 0% | 25.9% / 0% |
+
+Spanish phishing stays a known limitation: 15.3% caught on this text-only set, far below the 50% criterion. Real
+messages would also carry sender and authentication evidence that this set does not have.
