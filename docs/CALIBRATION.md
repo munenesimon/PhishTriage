@@ -654,12 +654,14 @@ Two bugs and one gap caused them:
   `font-size:0`, so a 519-character line counted as 1,038 and passed the 600-character "long" threshold. Identical
   hidden text now counts once per message.
 * **A change notice read as a change request.** CNT-002's "update your account/payment details" now uses the same
-  request-or-notice check as CNT-001 and CNT-005, and that check also recognises "if you didn't make/update/change…"
-  and "if this wasn't you".
+  request-or-notice check as CNT-001 and CNT-005, plus, for this pattern only, "if you didn't make/update/change…" and
+  "if this wasn't you". (CNT-001 keeps treating "if you did not make this change, reset your password" as a request:
+  it tells the reader to act. The first rc17 commit applied the new wording to CNT-001 too; a test caught it and the
+  measurements were repeated on the corrected code, with the same results.)
 
 | Set | rc16 | rc17 |
 | --- | --- | --- |
-| Owner's security alerts (47) | 2 Medium; CNT-010 scored on 7 | 1 Medium; CNT-010 scored on 0 |
+| Owner's security alerts (47) | 2 Medium (4.3%); CNT-010 scored on 7 | 1 Medium (2.1%); CNT-010 scored on 0 |
 | All earlier legitimate public sets (~45,000), SpaPhish legitimate, templates | | unchanged |
 | Owner's promotions / transactional (own machine) | 2.2% / 2.4% | unchanged, no message changed band |
 | phishing_pot tuning half | 52.24% | 52.19% (3 of 6,432 fewer) |

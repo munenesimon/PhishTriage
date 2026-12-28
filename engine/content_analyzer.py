@@ -216,10 +216,12 @@ NOT_A_REQUEST = re.compile(
     r"(reset|changed|updated|verified|confirmed|re-?activated|renewed|registered)\b"
     r"|\b(at any time|whenever you (like|want|wish)|if you (ever )?wish)\b"
     r"|\byou (recently |just )?(requested|asked) (to|for|a|that)\b"
-    r"|\bno (further )?action (is )?(required|needed)\b"
-    r"|\bif (you )?(did not|didn't|didn’t|have not|haven't|haven’t)\s+(\w+\s+){0,2}?(make|made|request|requested|authori[sz]e|"
-    r"recogni[sz]e|update|updated|change|changed|do|sign)\b"
-    r"|\bif (this|that|it) (was not|wasn't|wasn’t) you\b")
+    r"|\bno (further )?action (is )?(required|needed)\b")
+# Only for CNT-002's change-of-details pattern: "if you didn't update your payment details" reports a change. (For
+# CNT-001, "if you did not make this change, reset your password" stays a request: it tells the reader to act.)
+CHANGE_NOTICE = re.compile(
+    r"(?i)\bif (you )?(did not|didn't|didn’t|have not|haven't|haven’t)\s+(\w+\s+){0,2}?(make|made|request|requested|"
+    r"authori[sz]e|recogni[sz]e|update|updated|change|changed|do|sign)\b|\bif (this|that|it) (was not|wasn't|wasn’t) you\b")
 REQUEST_CUE = re.compile(r"(?i)\b(please|kindly|click|tap|follow the link|must|required to|need to|immediately|now)\b")
 
 
@@ -229,9 +231,10 @@ def _sentence(text: str, m: re.Match[str]) -> str:
     return text[start:min(ends) if ends else len(text)]
 
 
-def _is_request(text: str, m: re.Match[str]) -> bool:
+def _is_request(text: str, m: re.Match[str], change_notice: bool = False) -> bool:
     s = _sentence(text, m)
-    return not NOT_A_REQUEST.search(s) or bool(REQUEST_CUE.search(s))
+    notice = NOT_A_REQUEST.search(s) or (change_notice and CHANGE_NOTICE.search(s))
+    return not notice or bool(REQUEST_CUE.search(s))
 
 
 def _context(text: str, m: re.Match[str], width: int = 40) -> str:
@@ -250,8 +253,8 @@ def analyze_content(ctx: AnalysisContext) -> list[Finding]:
             body = body[:200_000]
             for i, pat in enumerate(patterns):
                 for m in pat.finditer(body):
-                    checked = rule_id in REQUEST_RULES or i in REQUEST_PATTERNS.get(rule_id, ())
-                    if checked and not _is_request(body, m):
+                    change_pattern = i in REQUEST_PATTERNS.get(rule_id, ())
+                    if (rule_id in REQUEST_RULES or change_pattern) and not _is_request(body, m, change_pattern):
                         continue                    # a notice, a promise or an option, not a request: try the next match
                     if len(hits) < cap:
                         hits.append({"phrase": " ".join(m.group(0).split())[:120], "context": _context(body, m)})
