@@ -84,3 +84,4 @@ unreleased app build.
   for the GitHub noreply address that tags are made with. To replace a lost or exposed key, remove it on GitHub, add the new
   public key to that file, and sign the next tag with it. Earlier tags still verify only against the old key.
 * First release: 1.6.0 (notes in `docs/release-notes/1.6.0.md`).
+* 1.7.0: the isolated worker is network-blocked (notes in `docs/release-notes/1.7.0.md`).
