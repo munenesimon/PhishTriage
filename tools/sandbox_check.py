@@ -17,6 +17,20 @@ from pathlib import Path
 from engine.sandbox import IS_WINDOWS, confirmed, run_worker
 
 
+def _diagnose_windows() -> None:
+    from engine.appcontainer import blocked_dependencies, diagnose
+    from engine.sandbox import worker_python
+    exe, paths = worker_python()
+    print("  Diagnosis inside the AppContainer:")
+    for what, code, said in diagnose(exe, paths):
+        print(f"    {'ok    ' if code == 0 else 'FAILED'} {what} (exit {code}){': ' + said if said else ''}")
+    bad = blocked_dependencies(exe)
+    print("    DLLs the compiled modules need that the container cannot open:" if bad else
+          "    Every DLL the compiled modules need can be opened.")
+    for b in bad[:15]:
+        print(f"      {b}")
+
+
 def main() -> int:
     import socket
     probe_dir = Path(tempfile.gettempdir())
@@ -41,14 +55,13 @@ def main() -> int:
                 print(f"  Read access recorded for {n} paths in {_grants_file()}")
             except (OSError, ValueError):
                 print(f"  No read access recorded yet ({_grants_file()}); run: python -m tools.sandbox_setup")
-            exe, paths = worker_python()
-            print("  Diagnosis inside the AppContainer:")
-            for what, code, said in diagnose(exe, paths):
-                print(f"    {'ok    ' if code == 0 else 'FAILED'} {what} (exit {code}){': ' + said if said else ''}")
+            _diagnose_windows()
         return 1
     sb = run.sandbox
     if run.output.get("notes"):
         print(f"  Worker said: {'; '.join(str(n) for n in run.output['notes'][:3])}")
+    if IS_WINDOWS and not sb.get("appcontainer"):
+        _diagnose_windows()
     if IS_WINDOWS:
         print(f"  Job Object (memory, CPU, one process, no UI, killed with the app): {'yes' if sb.get('job') else 'NO'}")
         print(f"  Integrity level: {sb.get('integrity', 'unknown')}" + (f"  ({sb['error']})" if sb.get("error") else ""))

@@ -411,7 +411,8 @@ def diagnose(exe: str, site_paths: list[str]) -> list[tuple[str, int | None, str
     Used by tools.sandbox_check when the worker fails, to show what Python itself said."""
     from engine.sandbox import container_env
     probes = [("start Python", [exe, "-I", "-B", "-c", "import sys; print(sys.version)"]),
-              ("import the standard library", [exe, "-I", "-B", "-c", "import json, email, zipfile, hashlib, ssl"]),
+              ("import the standard library", [exe, "-I", "-B", "-c", "import json, email, zipfile"]),
+              ("load compiled modules", [exe, "-I", "-B", "-c", "import _ctypes, _socket, _hashlib, _ssl"]),
               ("import PhishTriage's worker code",
                [exe, "-I", "-B", "-c", f"import sys; sys.path[:0] = [{str(ROOT)!r}] + {site_paths!r}; "
                                        "import engine.sandbox, engine.attachment_inspector"])]
@@ -426,3 +427,72 @@ def diagnose(exe: str, site_paths: list[str]) -> list[tuple[str, int | None, str
         except Exception as exc:                                        # report, never raise from a diagnostic
             out.append((what, None, f"{type(exc).__name__}: {exc}"))
     return out
+
+
+def pe_imports(path: str) -> list[str]:
+    """Names of the DLLs a Windows .dll/.pyd/.exe imports (its import table; delay-loads not included)."""
+    import struct
+    with open(path, "rb") as f:
+        data = f.read(8_000_000)
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    if data[pe:pe + 4] != b"PE\0\0":
+        return []
+    nsec, opt_size = struct.unpack_from("<H", data, pe + 6)[0], struct.unpack_from("<H", data, pe + 20)[0]
+    opt = pe + 24
+    magic = struct.unpack_from("<H", data, opt)[0]
+    dd = opt + (112 if magic == 0x20B else 96)
+    imp_rva = struct.unpack_from("<I", data, dd + 8)[0]
+    secs = [struct.unpack_from("<IIII", data, opt + opt_size + i * 40 + 8) for i in range(nsec)]
+
+    def off(rva: int) -> int | None:
+        for vsize, va, rsize, raw in secs:
+            if va <= rva < va + max(vsize, rsize):
+                return raw + rva - va
+        return None
+    names, o = [], off(imp_rva) if imp_rva else None
+    while o is not None and o + 20 <= len(data):
+        name_rva = struct.unpack_from("<I", data, o + 12)[0]
+        if name_rva == 0:
+            break
+        n = off(name_rva)
+        if n is not None:
+            names.append(data[n:data.index(b"\0", n)].decode("ascii", "replace"))
+        o += 20
+    return names
+
+
+def blocked_dependencies(exe: str, modules: tuple[str, ...] = ("_socket", "_ctypes", "_ssl", "_hashlib")) -> list[str]:
+    """For compiled modules, find their DLLs where Windows would look and report those the container cannot open."""
+    home = Path(exe).resolve().parent
+    sysdir = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
+    dirs = [home / "DLLs", home, home / "Library" / "bin", sysdir]
+    files: dict[str, str] = {}
+    for m in modules:
+        pyd = next(iter(sorted((home / "DLLs").glob(f"{m}*.pyd"))), None)
+        if pyd is None:
+            continue
+        files[str(pyd)] = m
+        try:
+            deps = pe_imports(str(pyd))
+        except (OSError, ValueError, IndexError):
+            continue
+        for dep in deps:
+            if dep.lower().startswith(("api-ms-win-", "ext-ms-")):
+                continue                                          # API sets: resolved by Windows, not files
+            found = next((d / dep for d in dirs if (d / dep).is_file()), None)
+            files[str(found) if found else f"(not found) {dep}"] = f"{m} needs {dep}"
+    paths = [p for p in files if not p.startswith("(not found)")]
+    from engine.sandbox import container_env
+    code = ("import json,sys\nres={}\nfor p in json.loads(sys.argv[1]):\n try:\n  open(p,'rb').read(1); res[p]='ok'\n"
+            " except OSError as e: res[p]=type(e).__name__\nprint(json.dumps(res))")
+    try:
+        proc = ContainedProcess([exe, "-I", "-B", "-c", code, json.dumps(paths)], container_env(), cwd=str(ROOT / "engine"),
+                                capture_stderr=True)
+        proc.resume()
+        out, err = proc.communicate(b"", timeout=30)
+        res = json.loads(out.decode() or "{}")
+    except Exception as exc:
+        return [f"could not test: {type(exc).__name__}: {exc}"]
+    bad = [f"{files[p]}: {p} -> {r}" for p, r in res.items() if r != "ok"]
+    bad += [f"{why}: not found in {', '.join(str(d) for d in dirs)}" for p, why in files.items() if p.startswith("(not found)")]
+    return bad
