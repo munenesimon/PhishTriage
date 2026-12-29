@@ -49,7 +49,9 @@ The AppContainer can read nothing of yours unless granted. The first isolated ru
   Anaconda, `Library\bin`; the list of names in the interpreter's folder and in `Lib`, so Python can find modules;
 * the `site-packages` the app runs from.
 
-No administrator rights are needed. The grants are recorded in `%LOCALAPPDATA%\PhishTriage\appcontainer-grants.json`;
+Folders are granted on every file in them (`icacls /T`), because conda installs many files as hard links to its
+package cache, and those keep their own permissions instead of inheriting from the folder. On Anaconda the first
+run takes a few minutes. No administrator rights are needed. The grants are recorded in `%LOCALAPPDATA%\PhishTriage\appcontainer-grants.json`;
 `python -m tools.sandbox_setup --undo` removes them all and deletes the container profile.
 
 ## What it does not do
