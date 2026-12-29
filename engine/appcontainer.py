@@ -70,6 +70,15 @@ class SECURITY_CAPABILITIES(ctypes.Structure):
                 ("CapabilityCount", ctypes.c_uint32), ("Reserved", ctypes.c_uint32)]
 
 
+def _fail(what: str) -> OSError:
+    code = ctypes.get_last_error()
+    try:
+        text = ctypes.FormatError(code).strip()
+    except Exception:
+        text = ""
+    return OSError(code, f"{what} (Windows error {code}{': ' + text if text else ''})")
+
+
 # ------------------------------------------------------------------------------------------------ API
 def _api():
     from ctypes import wintypes as w
@@ -245,7 +254,7 @@ class ContainedProcess:
             in_r, in_w, out_r, out_w = w.HANDLE(), w.HANDLE(), w.HANDLE(), w.HANDLE()
             if not k.CreatePipe(ctypes.byref(in_r), ctypes.byref(in_w), ctypes.byref(sa), 0) or \
                not k.CreatePipe(ctypes.byref(out_r), ctypes.byref(out_w), ctypes.byref(sa), 0):
-                raise OSError(ctypes.get_last_error(), "CreatePipe failed")
+                raise _fail("CreatePipe failed")
             handles += [in_r.value, in_w.value, out_r.value, out_w.value]
             k.SetHandleInformation(in_w, HANDLE_FLAG_INHERIT, 0)          # our ends stay ours
             k.SetHandleInformation(out_r, HANDLE_FLAG_INHERIT, 0)
@@ -254,7 +263,7 @@ class ContainedProcess:
             k.InitializeProcThreadAttributeList(None, 2, 0, ctypes.byref(size))
             attrs = ctypes.create_string_buffer(size.value)
             if not k.InitializeProcThreadAttributeList(attrs, 2, 0, ctypes.byref(size)):
-                raise OSError(ctypes.get_last_error(), "InitializeProcThreadAttributeList failed")
+                raise _fail("InitializeProcThreadAttributeList failed")
             try:
                 caps = SECURITY_CAPABILITIES(sid_ptr, None, 0, 0)                  # no capabilities: no network
                 inherit = (ctypes.c_void_p * 2)(in_r.value, out_w.value)          # inherit these two handles only
@@ -262,7 +271,7 @@ class ContainedProcess:
                                                    ctypes.byref(caps), ctypes.sizeof(caps), None, None) or \
                    not k.UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit,
                                                    ctypes.sizeof(inherit), None, None):
-                    raise OSError(ctypes.get_last_error(), "UpdateProcThreadAttribute failed")
+                    raise _fail("UpdateProcThreadAttribute failed")
                 si = STARTUPINFOEXW()
                 si.StartupInfo.cb = ctypes.sizeof(STARTUPINFOEXW)
                 si.StartupInfo.dwFlags = STARTF_USESTDHANDLES
@@ -276,7 +285,7 @@ class ContainedProcess:
                                         EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_NO_WINDOW
                                         | CREATE_UNICODE_ENVIRONMENT, env_block, cwd, ctypes.byref(si),
                                         ctypes.byref(pi)):
-                    raise OSError(ctypes.get_last_error(), "CreateProcess in the AppContainer failed")
+                    raise _fail("CreateProcess in the AppContainer failed")
             finally:
                 k.DeleteProcThreadAttributeList(attrs)
             self._process, self._thread = pi.hProcess, pi.hThread

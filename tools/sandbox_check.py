@@ -24,6 +24,12 @@ def main() -> int:
     print(f"Platform: {'Windows' if IS_WINDOWS else 'POSIX'}")
     if run.status != "ok" or not isinstance(run.output, dict):
         print(f"FAILED: the worker did not complete ({run.status}: {run.note})")
+        if IS_WINDOWS:
+            from engine.appcontainer import _grants_file
+            try:
+                print(f"  Read access recorded in {_grants_file()}: {_grants_file().read_text(encoding='utf-8')[:3000]}")
+            except OSError:
+                print(f"  No read access recorded yet ({_grants_file()}); run: python -m tools.sandbox_setup")
         return 1
     sb = run.sandbox
     if IS_WINDOWS:
