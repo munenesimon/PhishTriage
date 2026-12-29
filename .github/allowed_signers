@@ -1,0 +1,3 @@
+# Keys allowed to sign PhishTriage release tags (checked by .github/workflows/release.yml with git verify-tag).
+# Format: principals namespaces="git" key. The principal must match the tagger's email (git config user.email).
+munenesimon254@gmail.com,329637777+munenesimon@users.noreply.github.com namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKmNqlDtyHH5r04DJIcCq5svqFIG7fuEtTMlD3WYm83W munenesimon254@gmail.com
