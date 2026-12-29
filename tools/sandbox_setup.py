@@ -27,7 +27,7 @@ def main(argv: list[str]) -> int:
             print(f"  could not remove: {p}")
         return 1 if res["failed"] else 0
     print("Granting the isolated worker read-only access to its code and the Python interpreter "
-          "(the first run can take a minute)...")
+          "(the first run can take a few minutes on Anaconda)...")
     res = grant_read_access(worker_python()[0], app_site_paths(), force="--force" in argv)
     print(f"Container {res['sid']}: {res['granted']} granted now, {res['already']} already granted.")
     for p in res["failed"]:

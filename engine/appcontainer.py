@@ -27,7 +27,7 @@ from typing import Any
 
 NAME = "PhishTriage.Worker"
 ROOT = Path(__file__).resolve().parents[1]
-GRANTS_VERSION = 1
+GRANTS_VERSION = 2                 # 2: folders granted on every file too (/T), see grant_read_access
 
 EXTENDED_STARTUPINFO_PRESENT = 0x00080000
 CREATE_SUSPENDED = 0x00000004
@@ -202,8 +202,10 @@ def grant_read_access(exe: str, site_paths: list[str], *, force: bool = False) -
     failed = []
     for p, is_dir in todo:
         perm = "(OI)(CI)(RX)" if is_dir else "(RX)"           # None (folder only) and files: no inheritance
-        r = subprocess.run(["icacls", p, "/grant", f"*{sid}:{perm}", "/Q", "/C"], capture_output=True,
-                           creationflags=CREATE_NO_WINDOW)
+        # /T for folders: also set it on every file below. Files that do not inherit from their folder (conda
+        # installs many as hard links to its package cache, which keep their own permissions) are covered too.
+        cmd = ["icacls", p, "/grant", f"*{sid}:{perm}", "/Q", "/C"] + (["/T"] if is_dir else [])
+        r = subprocess.run(cmd, capture_output=True, creationflags=CREATE_NO_WINDOW)
         if r.returncode == 0:
             done.add(p)
         else:
@@ -225,8 +227,8 @@ def remove_access() -> dict[str, Any]:
     for p in rec.get("paths", []):
         if not Path(p).exists():
             continue
-        r = subprocess.run(["icacls", p, "/remove:g", f"*{sid}", "/Q", "/C"], capture_output=True,
-                           creationflags=CREATE_NO_WINDOW)
+        cmd = ["icacls", p, "/remove:g", f"*{sid}", "/Q", "/C"] + (["/T"] if Path(p).is_dir() else [])
+        r = subprocess.run(cmd, capture_output=True, creationflags=CREATE_NO_WINDOW)
         removed += r.returncode == 0
         if r.returncode != 0:
             failed.append(p)
