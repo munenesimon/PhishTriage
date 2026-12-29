@@ -304,13 +304,13 @@ def probe_network_detail(addr: tuple[str, int], timeout: float = 0.3) -> tuple[s
 GUARDED_EVENTS = ("socket.__new__", "socket.connect", "socket.bind", "socket.getaddrinfo", "socket.gethostbyname",
                   "socket.gethostbyaddr", "socket.getnameinfo", "socket.sendto", "socket.sendmsg",
                   "subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.startfile", "os.fork",
-                  "os.forkpty", "_winapi.CreateProcess", "ctypes.dlopen")
+                  "os.forkpty", "_winapi.CreateProcess")
 _GUARD_ON = False
 
 
 def install_guard() -> bool:
-    """Refuse sockets and new programs from Python for the rest of this process (audit hooks cannot be removed).
-    Also refuses loading further native libraries through ctypes, so the guard cannot be undone that way."""
+    """Refuse sockets and new programs from Python for the rest of this process (audit hooks cannot be removed from
+    Python). Native code could get round it; that is what the operating-system layers are for."""
     global _GUARD_ON
     if _GUARD_ON:
         return True

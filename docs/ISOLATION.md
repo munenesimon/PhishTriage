@@ -29,8 +29,7 @@ namespaces; CPU-time, memory and file-size limits (it cannot create or grow file
 **macOS**: started under `sandbox-exec` with a profile that denies all network access; the same limits as Linux.
 
 **Everywhere**: before reading any input the worker installs a Python **audit hook** that refuses sockets, name
-lookups, starting programs and loading further native libraries for the rest of its life (audit hooks cannot be
-removed). Native code could bypass this layer; the operating-system layers above it cannot be bypassed that way.
+lookups and starting programs for the rest of its life (audit hooks cannot be removed from Python). Native code could bypass this layer; the operating-system layers above it cannot be bypassed that way.
 
 **Fail closed.** The worker reports what was applied, including a network probe made before the hook (a TCP
 connection to `192.0.2.1`, an address reserved for documentation that is never routed, and to loopback; nothing is
