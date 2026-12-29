@@ -166,6 +166,8 @@ def test_network_probe_classifies_refusals(monkeypatch):
                       (OSError(errno.EHOSTUNREACH, "x"), "open")):
         monkeypatch.setattr(socket, "socket", lambda *a, e=exc: Fake(e))
         assert sandbox.probe_network(("192.0.2.1", 9)) == want, exc
+    monkeypatch.setattr(socket, "socket", lambda *a: Fake(socket.timeout()))   # Windows drops AppContainer loopback
+    assert sandbox.probe_network(("127.0.0.1", 9)) == "blocked"
 
 
 def test_appcontainer_structures_have_the_documented_layout():

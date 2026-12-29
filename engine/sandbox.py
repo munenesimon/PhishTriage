@@ -290,6 +290,8 @@ def probe_network_detail(addr: tuple[str, int], timeout: float = 0.3) -> tuple[s
         s.connect(addr)
         return "open", "connected"
     except socket.timeout:
+        if addr[0].startswith("127."):           # loopback answers at once (connects or refuses): silence = dropped
+            return "blocked", "dropped (timed out)"
         return "open", "timed out"
     except (ConnectionRefusedError, ConnectionResetError) as exc:
         return "open", code(exc)
