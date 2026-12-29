@@ -249,8 +249,9 @@ def test_container_environment_adds_profile_folders_but_no_secrets(monkeypatch):
 
 @pytest.mark.skipif(not WIN, reason="Windows AppContainer")
 def test_appcontainer_diagnosis_runs_python_and_imports_the_worker_code():
-    from engine.appcontainer import diagnose
+    from engine.appcontainer import blocked_dependencies, diagnose
     from engine.sandbox import worker_python
     exe, paths = worker_python()
     res = diagnose(exe, paths)
-    assert [code for _, code, _ in res] == [0, 0, 0], res
+    assert len(res) >= 4 and all(code == 0 for _, code, _ in res), res
+    assert blocked_dependencies(exe) == []
