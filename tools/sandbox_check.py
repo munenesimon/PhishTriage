@@ -18,9 +18,17 @@ from engine.sandbox import IS_WINDOWS, confirmed, run_worker
 
 
 def main() -> int:
+    import socket
     probe_dir = Path(tempfile.gettempdir())
-    run = run_worker("selftest", {"probe_dir": str(probe_dir), "allocate_bytes": 600_000_000}, b"",
-                     timeout=30, memory_bytes=300_000_000, require_isolation=False)
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)        # a real service on this computer to aim at
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    try:
+        run = run_worker("selftest", {"probe_dir": str(probe_dir), "allocate_bytes": 600_000_000,
+                                      "loopback_port": listener.getsockname()[1]}, b"",
+                         timeout=30, memory_bytes=300_000_000, require_isolation=False)
+    finally:
+        listener.close()
     print(f"Platform: {'Windows' if IS_WINDOWS else 'POSIX'}")
     if run.status != "ok" or not isinstance(run.output, dict):
         print(f"FAILED: the worker did not complete ({run.status}: {run.note})")
@@ -43,8 +51,10 @@ def main() -> int:
         if sys.platform.startswith("linux"):
             print(f"  Own network namespace: {'yes' if sb.get('netns') else 'no (this system does not allow it)'}")
     print(f"  Network and program guard (Python audit hook): {'yes' if sb.get('guard') else 'NO'}")
-    rows = [("network", "Reach the network (reserved test address)", sb.get("network", "not run"), True),
-            ("network_loopback", "Reach this computer (loopback)", sb.get("network_loopback", "not run"), True),
+    rows = [("network", "Reach the network (reserved test address)",
+             f"{sb.get('network', 'not run')} ({sb.get('network_detail', '')})", True),
+            ("network_loopback", "Reach a service on this computer (loopback)",
+             f"{sb.get('network_loopback', 'not run')} ({sb.get('network_loopback_detail', '')})", True),
             ("network_from_python", "Open a network connection from Python",
              run.output.get("network_from_python", "not run"), True),
             ("write_user_folder", f"Write a file in {probe_dir}", run.output.get("write_user_folder", "not run"), True),

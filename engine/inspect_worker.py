@@ -113,7 +113,8 @@ def main() -> int:
             if isinstance(extra, str):
                 sys.path.insert(1 + i, extra)
         from engine.sandbox import IS_WINDOWS, lockdown
-        sandbox = lockdown(int(msg.get("cpu_seconds", 25)), int(msg.get("memory_bytes", 1_500_000_000)))
+        sandbox = lockdown(int(msg.get("cpu_seconds", 25)), int(msg.get("memory_bytes", 1_500_000_000)),
+                           int(req.get("loopback_port", 9)) if task == "selftest" else 9)
         data = sys.stdin.buffer.read(MAX_INPUT[task] + 1)
         if IS_WINDOWS and not (sandbox.get("job") and sandbox.get("integrity") == "low" and sandbox.get("appcontainer")
                                and sandbox.get("network") == "blocked" and sandbox.get("guard")):

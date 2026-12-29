@@ -271,21 +271,30 @@ PROBE_LOOPBACK = ("127.0.0.1", 9)
 def probe_network(addr: tuple[str, int], timeout: float = 0.3) -> str:
     """"blocked" if the operating system refused the connection; "open" if it was attempted (it times out, is
     refused by the other end, or connects)."""
+    return probe_network_detail(addr, timeout)[0]
+
+
+def probe_network_detail(addr: tuple[str, int], timeout: float = 0.3) -> tuple[str, str]:
     import errno
     import socket
     blocked = {errno.EACCES, errno.EPERM, errno.ENETUNREACH, 10013, 10051}   # 10013/10051: WSAEACCES/WSAENETUNREACH
+
+    def code(exc: OSError) -> str:
+        return f"{type(exc).__name__} {getattr(exc, 'winerror', None) or exc.errno}"
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     except OSError as exc:
-        return "blocked" if (exc.errno in blocked or getattr(exc, "winerror", None) in blocked) else "unknown"
+        return ("blocked" if (exc.errno in blocked or getattr(exc, "winerror", None) in blocked) else "unknown"), code(exc)
     try:
         s.settimeout(timeout)
         s.connect(addr)
-        return "open"
-    except (socket.timeout, ConnectionRefusedError, ConnectionResetError):
-        return "open"
+        return "open", "connected"
+    except socket.timeout:
+        return "open", "timed out"
+    except (ConnectionRefusedError, ConnectionResetError) as exc:
+        return "open", code(exc)
     except OSError as exc:
-        return "blocked" if (exc.errno in blocked or getattr(exc, "winerror", None) in blocked) else "open"
+        return ("blocked" if (exc.errno in blocked or getattr(exc, "winerror", None) in blocked) else "open"), code(exc)
     finally:
         s.close()
 
@@ -330,7 +339,7 @@ def apply_rlimits(cpu_seconds: int, memory_bytes: int) -> dict[str, int]:
     return applied
 
 
-def lockdown(cpu_seconds: int, memory_bytes: int) -> dict[str, Any]:
+def lockdown(cpu_seconds: int, memory_bytes: int, loopback_port: int = 9) -> dict[str, Any]:
     """Called by the worker before it reads any untrusted byte. Order: OS layers, probe, then the guard."""
     if IS_WINDOWS:
         try:
@@ -349,8 +358,9 @@ def lockdown(cpu_seconds: int, memory_bytes: int) -> dict[str, Any]:
     else:
         out = {"platform": "posix", "netns": isolate_network_linux(),
                "rlimits": apply_rlimits(cpu_seconds, memory_bytes)}
-    out["network"] = probe_network(PROBE_PUBLIC)
-    out["network_loopback"] = probe_network(PROBE_LOOPBACK)
+    out["network"], out["network_detail"] = probe_network_detail(PROBE_PUBLIC)
+    port = loopback_port if isinstance(loopback_port, int) and 0 < loopback_port < 65536 else 9
+    out["network_loopback"], out["network_loopback_detail"] = probe_network_detail((PROBE_LOOPBACK[0], port))
     out["guard"] = install_guard()
     return out
 
