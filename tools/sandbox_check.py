@@ -32,6 +32,8 @@ def main() -> int:
                 print(f"  No read access recorded yet ({_grants_file()}); run: python -m tools.sandbox_setup")
         return 1
     sb = run.sandbox
+    if run.output.get("notes"):
+        print(f"  Worker said: {'; '.join(str(n) for n in run.output['notes'][:3])}")
     if IS_WINDOWS:
         print(f"  Job Object (memory, CPU, one process, no UI, killed with the app): {'yes' if sb.get('job') else 'NO'}")
         print(f"  Integrity level: {sb.get('integrity', 'unknown')}" + (f"  ({sb['error']})" if sb.get("error") else ""))

@@ -128,7 +128,9 @@ def main() -> int:
         _emit(sandbox, {"status": "failed", "notes": ["The worker ran out of its memory allowance."]})
         return 0
     except Exception as exc:
-        _emit(sandbox, {"status": "failed", "notes": [f"The worker failed ({type(exc).__name__})."]})
+        detail = str(exc).replace("\n", " ")[:200] if isinstance(exc, (ImportError, OSError)) else ""
+        _emit(sandbox, {"status": "failed", "notes": [f"The worker failed ({type(exc).__name__}"
+                                                      f"{': ' + detail if detail else ''})."]})
         return 0
 
 
