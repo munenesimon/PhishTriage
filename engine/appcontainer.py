@@ -154,9 +154,10 @@ def _grants_file() -> Path:
     return base / "PhishTriage" / "appcontainer-grants.json"
 
 
-def needed_paths(exe: str, site_paths: list[str]) -> list[tuple[str, bool]]:
-    """(path, is_folder) the worker must read. Folders are granted with inheritance."""
-    out: list[tuple[str, bool]] = [(str(ROOT / "engine"), True), (str(ROOT / "config"), True)]
+def needed_paths(exe: str, site_paths: list[str]) -> list[tuple[str, bool | None]]:
+    """(path, kind) the worker must read: True = a folder and everything in it; False = one file; None = a folder's
+    list of names only (PhishTriage's top folder, so Python can find `engine` in it; nothing below is opened)."""
+    out: list[tuple[str, bool | None]] = [(str(ROOT), None), (str(ROOT / "engine"), True), (str(ROOT / "config"), True)]
     home = Path(exe).resolve().parent
     for f in sorted(home.iterdir()):
         if f.is_file() and f.suffix.lower() in (".exe", ".dll", ".zip", "._pth"):
@@ -198,7 +199,7 @@ def grant_read_access(exe: str, site_paths: list[str], *, force: bool = False) -
     todo = [(p, d) for p, d in want if force or p not in done]
     failed = []
     for p, is_dir in todo:
-        perm = "(OI)(CI)(RX)" if is_dir else "(RX)"
+        perm = "(OI)(CI)(RX)" if is_dir else "(RX)"           # None (folder only) and files: no inheritance
         r = subprocess.run(["icacls", p, "/grant", f"*{sid}:{perm}", "/Q", "/C"], capture_output=True,
                            creationflags=CREATE_NO_WINDOW)
         if r.returncode == 0:

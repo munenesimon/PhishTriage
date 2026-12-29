@@ -196,6 +196,7 @@ def test_appcontainer_grants_only_code_and_interpreter_not_base_packages(tmp_pat
     venv_site.mkdir(parents=True)
     got = dict(ac.needed_paths(str(home / "python.exe"), [str(venv_site)]))
     assert got[str(ac.ROOT / "engine")] is True and got[str(ac.ROOT / "config")] is True
+    assert got[str(ac.ROOT)] is None                                     # names only, nothing inherited below it
     assert got[str(home / "Lib" / "email")] is True and got[str(home / "Lib" / "os.py")] is False
     assert str(home / "Lib" / "site-packages") not in got                 # a venv's base packages: not granted
     assert got[str(venv_site)] is True and got[str(home / "DLLs")] is True

@@ -44,7 +44,8 @@ limits.
 
 The AppContainer can read nothing of yours unless granted. The first isolated run, or `setup.ps1`, runs
 `python -m tools.sandbox_setup`, which grants **read-only** access, for that one container only, to:
-* PhishTriage's `engine` and `config` folders;
+* PhishTriage's `engine` and `config` folders, and the list of names in PhishTriage's top folder (so Python can find
+  `engine`; nothing in its other folders, such as your cases in `user_data`, can be opened);
 * the interpreter's own files, `DLLs`, the standard library (`Lib`, but not a venv's base `site-packages`) and, for
   Anaconda, `Library\bin`;
 * the `site-packages` the app runs from.
