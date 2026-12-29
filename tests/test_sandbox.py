@@ -322,6 +322,7 @@ def test_landlock_never_grants_phishtriage_data_folders():
     assert not any("user_data" in t or "eval_samples" in t for t in trees)
 
 
+@pytest.mark.skipif(WIN, reason="a macOS profile is built from POSIX paths")
 def test_mac_profile_denies_network_writes_programs_and_home():
     from engine.posix_jail import mac_profile
     prof = mac_profile(sys.executable, ["/opt/venv/lib/python3.13/site-packages"])
