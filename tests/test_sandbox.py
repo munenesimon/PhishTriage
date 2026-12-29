@@ -255,3 +255,77 @@ def test_appcontainer_diagnosis_runs_python_and_imports_the_worker_code():
     res = diagnose(exe, paths)
     assert len(res) >= 4 and all(code == 0 for _, code, _ in res), res
     assert blocked_dependencies(exe) == []
+
+
+LINUX = sys.platform.startswith("linux")
+
+
+def _fresh(code: str) -> list[str]:
+    import subprocess as sp
+    root = str(sandbox.Path(sandbox.__file__).parents[1])
+    r = sp.run([sys.executable, "-I", "-c", f"import sys; sys.path.insert(0, {root!r})\n" + code],
+               capture_output=True, text=True, timeout=60)
+    return r.stdout.split()
+
+
+@pytest.mark.skipif(not LINUX, reason="Linux seccomp")
+def test_seccomp_alone_refuses_sockets_and_programs():
+    """The kernel layer on its own, with no Python guard installed."""
+    out = _fresh("from engine.posix_jail import apply_seccomp\nprint(apply_seccomp())\nimport socket, os\n"
+                 "for f in (lambda: socket.socket(), lambda: socket.socket(socket.AF_UNIX),"
+                 " lambda: os.execv('/bin/true', ['true'])):\n"
+                 "    try: f(); print('ALLOWED')\n    except PermissionError: print('blocked')\n")
+    assert out == ["True", "blocked", "blocked", "blocked"], out
+
+
+@pytest.mark.skipif(not LINUX, reason="Linux Landlock")
+def test_landlock_alone_limits_reading_to_code_and_python(tmp_path_factory):
+    from engine.posix_jail import landlock_abi
+    if landlock_abi() < 1:
+        pytest.skip("this kernel has no Landlock")
+    import tempfile
+    d = tempfile.mkdtemp(dir=sandbox.Path.home())
+    secret = sandbox.Path(d) / "secret.txt"
+    secret.write_text("private")
+    try:
+        out = _fresh("from engine.posix_jail import apply_landlock\nr = apply_landlock([])\nprint(r['landlock'])\n"
+                     f"try:\n open({str(secret)!r}).read(); print('ALLOWED')\nexcept PermissionError: print('blocked')\n"
+                     "import json, email.parser, zipfile; print('imports-ok')\n"
+                     "try:\n open('/tmp/x-landlock-probe', 'w'); print('ALLOWED')\nexcept PermissionError: print('blocked')\n")
+        assert out == ["True", "blocked", "imports-ok", "blocked"], out
+    finally:
+        secret.unlink()
+        sandbox.os.rmdir(d)
+
+
+def test_seccomp_program_sends_every_refusal_to_the_deny_instruction():
+    import struct
+    from engine.posix_jail import ARCHES, SECCOMP_RET_ALLOW, SECCOMP_RET_ERRNO, seccomp_program
+    for machine, (arch, *nrs, x32) in ARCHES.items():
+        p = seccomp_program(machine)
+        ins = [struct.unpack("<HBBI", p[i:i + 8]) for i in range(0, len(p), 8)]
+        deny = len(ins) - 1
+        assert ins[0] == (0x20, 0, 0, 4) and ins[2] == (0x20, 0, 0, 0)       # load arch, then the call number
+        assert ins[1][3] == arch and 1 + 1 + ins[1][2] == deny                 # foreign arch -> deny
+        assert ins[-2] == (0x06, 0, 0, SECCOMP_RET_ALLOW) and ins[-1] == (0x06, 0, 0, SECCOMP_RET_ERRNO | 1)
+        jumps = [(i, c) for i, c in enumerate(ins) if c[0] in (0x15, 0x35) and i > 1]
+        assert {c[3] for _, c in jumps} >= set(nrs) and all(i + 1 + c[1] == deny for i, c in jumps)
+        assert any(c[0] == 0x35 for _, c in jumps) == x32
+    assert seccomp_program("sparc") is None
+
+
+def test_landlock_never_grants_phishtriage_data_folders():
+    from engine.posix_jail import ROOT, read_paths
+    trees, list_only = read_paths([str(ROOT / "engine")])
+    assert list_only == [str(ROOT)]
+    assert not any(sandbox.os.path.realpath(t) in (str(ROOT), "/") for t in trees)
+    assert not any("user_data" in t or "eval_samples" in t for t in trees)
+
+
+def test_mac_profile_denies_network_writes_programs_and_home():
+    from engine.posix_jail import mac_profile
+    prof = mac_profile(sys.executable, ["/opt/venv/lib/python3.13/site-packages"])
+    for rule in ("(deny network*)", "(deny process-fork)", "(deny process-exec*)", "(deny file-write*)",
+                 "(deny file-read* (subpath", '(subpath "/opt/venv/lib/python3.13/site-packages")'):
+        assert rule in prof, rule
+    assert prof.index("(deny file-read*") < prof.index("(allow file-read*")       # the later rule wins in SBPL

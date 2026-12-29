@@ -51,9 +51,10 @@ is best effort: review an export before you share it.
 
 ## Known limitations
 
-* The isolated worker is blocked from the network on Windows (AppContainer), on Linux where unprivileged network
-  namespaces are allowed, and on macOS (sandbox profile). Elsewhere only the Python-level guard applies. On Linux and
-  macOS it can still **read** files your account can read; on Windows it reads only its own code and the interpreter.
+* The isolated worker is blocked from the network and from starting programs on Windows (AppContainer), Linux
+  (seccomp, plus Landlock and a network namespace where available) and macOS (sandbox profile). It can read only its
+  own code and the interpreter on Windows and on Linux with Landlock (kernel 5.13+). On macOS it cannot read your home
+  folder but can read files elsewhere that your account can read.
 * ClamAV runs as its own program in a Job Object on Windows, without the AppContainer.
 * MIME parsing of the message itself runs in the app (Python's standard `email` library, no third-party parser),
   bounded by size, nesting and part limits; it is fuzzed in the tests but not isolated.

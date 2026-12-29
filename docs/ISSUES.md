@@ -54,7 +54,8 @@ scoring/correlation, risk/confidence separation, PDF and redacted exports, resto
   workflow publishes the source archives, SBOM and checksums only for a verified tag. First release: 1.6.0.
 * DONE: network blocking for the isolated worker: an AppContainer with no capabilities on Windows, an empty network
   namespace on Linux where allowed, a deny-network profile on macOS, and a socket/program guard everywhere
-  (ISOLATION.md). ClamAV still runs without the AppContainer. Verified on the Windows CI runner and on the
+  (ISOLATION.md). Linux and macOS (also for 1.7.0): seccomp and Landlock, and a home-folder-denying sandbox
+  profile, so the worker cannot read your files there either. ClamAV still runs without the AppContainer. Verified on the Windows CI runner and on the
   maintainer's PC (Anaconda in the user profile, 2026-12-29): `tools.sandbox_check` PASS, every probe blocked.
 * DONE: licence chosen: the PhishTriage Evaluation Licence (proprietary, all rights reserved; 90-day evaluation for
   organisations, personal non-commercial learning use for individuals; commercial licences separately). See LICENSE.

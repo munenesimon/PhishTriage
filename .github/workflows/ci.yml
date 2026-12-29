@@ -1,4 +1,4 @@
-# Tests on Linux and Windows, the real Windows isolation check, and a dependency audit.
+# Tests on Linux, Windows and macOS, the real isolation check on each, and a dependency audit.
 # Actions are pinned to full commit hashes (a moved tag cannot change what runs); the workflow can only read the repo.
 name: CI
 
@@ -27,6 +27,7 @@ jobs:
           - { os: ubuntu-latest, python: "3.11" }
           - { os: ubuntu-latest, python: "3.13" }
           - { os: windows-latest, python: "3.13" }
+          - { os: macos-latest, python: "3.13" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
@@ -44,10 +45,10 @@ jobs:
       - name: Browser for the UI tests (Linux)
         if: runner.os == 'Linux'
         run: python -m playwright install --with-deps chromium
-      - name: Browser for the UI tests (Windows)
-        if: runner.os == 'Windows'
+      - name: Browser for the UI tests (Windows and macOS)
+        if: runner.os != 'Linux'
         run: python -m playwright install chromium
-      - name: Isolation self-check (Job Object and Low integrity on Windows, OS limits on Linux)
+      - name: Isolation self-check (AppContainer on Windows, seccomp and Landlock on Linux, sandbox profile on macOS)
         run: python -m tools.sandbox_check
       - name: Tests
         env:

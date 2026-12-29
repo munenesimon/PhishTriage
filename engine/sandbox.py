@@ -46,7 +46,6 @@ IS_WINDOWS = os.name == "nt"
 IS_MAC = sys.platform == "darwin"
 WORKER = Path(__file__).with_name("inspect_worker.py")
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
-MAC_PROFILE = "(version 1)(allow default)(deny network*)"
 _ENV_KEEP = ("SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "PATH", "TEMP", "TMP", "LANG", "LC_ALL")
 MAX_OUTPUT = 40_000_000
 
@@ -341,7 +340,7 @@ def apply_rlimits(cpu_seconds: int, memory_bytes: int) -> dict[str, int]:
     return applied
 
 
-def lockdown(cpu_seconds: int, memory_bytes: int, loopback_port: int = 9) -> dict[str, Any]:
+def lockdown(cpu_seconds: int, memory_bytes: int, loopback_port: int = 9, paths: list[str] | None = None) -> dict[str, Any]:
     """Called by the worker before it reads any untrusted byte. Order: OS layers, probe, then the guard."""
     if IS_WINDOWS:
         try:
@@ -358,8 +357,18 @@ def lockdown(cpu_seconds: int, memory_bytes: int, loopback_port: int = 9) -> dic
         except Exception:
             out["job"] = False
     else:
-        out = {"platform": "posix", "netns": isolate_network_linux(),
-               "rlimits": apply_rlimits(cpu_seconds, memory_bytes)}
+        from engine.posix_jail import apply_landlock, apply_seccomp
+        out = {"platform": "posix", "os": "linux" if sys.platform.startswith("linux") else sys.platform,
+               "netns": isolate_network_linux()}
+        try:
+            out.update(apply_landlock([p for p in (paths or []) if isinstance(p, str)]))
+        except Exception:
+            out["landlock"] = False
+        try:
+            out["seccomp"] = apply_seccomp()
+        except Exception:
+            out["seccomp"] = False
+        out["rlimits"] = apply_rlimits(cpu_seconds, memory_bytes)
     out["network"], out["network_detail"] = probe_network_detail(PROBE_PUBLIC)
     port = loopback_port if isinstance(loopback_port, int) and 0 < loopback_port < 65536 else 9
     out["network_loopback"], out["network_loopback_detail"] = probe_network_detail((PROBE_LOOPBACK[0], port))
@@ -386,7 +395,13 @@ def confirmed(sandbox: dict[str, Any]) -> tuple[bool, str]:
     if sandbox.get("platform") == "posix":
         need = {"RLIMIT_FSIZE", "RLIMIT_CPU"}
         missing = need - set(sandbox.get("rlimits") or {})
-        return (not missing), ("" if not missing else f"limits not applied: {', '.join(sorted(missing))}")
+        if missing:
+            return False, f"limits not applied: {', '.join(sorted(missing))}"
+        if sandbox.get("os") == "linux" and sandbox.get("seccomp") is not True:
+            return False, "the worker's seccomp filter (no sockets, no programs) was not applied"
+        if sandbox.get("os") == "darwin" and sandbox.get("network") != "blocked":
+            return False, f"the worker's network was not blocked ({sandbox.get('network', 'unknown')})"
+        return True, ""
     return False, "unknown platform"
 
 
@@ -416,7 +431,8 @@ def run_worker(task: str, request: dict[str, Any], data: bytes, *, timeout: floa
                       "paths": paths})
     argv = cmd or [exe, "-I", "-B", str(WORKER), req]
     if IS_MAC and Path(SANDBOX_EXEC).is_file():
-        argv = [SANDBOX_EXEC, "-p", MAC_PROFILE, *argv]
+        from engine.posix_jail import mac_profile
+        argv = [SANDBOX_EXEC, "-p", mac_profile(argv[0], paths), *argv]
     job = None
     try:
         with tempfile.TemporaryDirectory(prefix="phishtriage-worker-") as workdir:

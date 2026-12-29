@@ -23,10 +23,19 @@ process that is locked down before it receives a single byte (`engine/sandbox.py
 * Runs at **Low integrity**, so it cannot write to your files, your registry keys or your other processes.
 * Gets a minimal environment (no API keys or tokens) and only its two pipes: input in, result out.
 
-**Linux**: an empty **network namespace** (no interfaces, so no network), where the system allows unprivileged
-namespaces; CPU-time, memory and file-size limits (it cannot create or grow files); no core dumps.
+**Linux** (`engine/posix_jail.py`; no root needed), applied by the worker to itself before it reads any input:
+* a **seccomp filter**: the kernel refuses `socket()` of every kind (including Unix sockets), io_uring, and starting
+  programs (`execve`). This works on practically every Linux kernel, with or without namespaces.
+* **Landlock** (kernel 5.13+): from then on it can read only its own code (`engine`, `config`), the Python it runs on
+  and system libraries, and it can write nothing. In PhishTriage's own folder it can see names but cannot open
+  anything outside `engine` and `config`, so your cases are out of reach. On kernel 6.7+ Landlock also refuses TCP
+  connections, and on 6.12+ it stops the worker reaching abstract Unix sockets or signalling other processes;
+* an empty **network namespace** where the system allows unprivileged ones;
+* CPU-time, memory and file-size limits (it cannot create or grow files); no core dumps.
 
-**macOS**: started under `sandbox-exec` with a profile that denies all network access; the same limits as Linux.
+**macOS**: started under `sandbox-exec` with a profile that denies network access, writing files and starting
+programs, and that, inside your home folder, allows reading only the worker's code and the Python it runs on. It has
+the same limits as Linux.
 
 **Everywhere**: before reading any input the worker installs a Python **audit hook** that refuses sockets, name
 lookups and starting programs for the rest of its life (audit hooks cannot be removed from Python). Native code could bypass this layer; the operating-system layers above it cannot be bypassed that way.
@@ -36,7 +45,8 @@ connection to `192.0.2.1`, an address reserved for documentation that is never r
 sent anywhere). On Windows the app requires the Job Object, Low integrity, the AppContainer, a **blocked** probe and
 the hook. If any is missing the worker refuses to parse and the app discards its output, marking the file as "not
 inspected" (or refusing the `.msg` upload) rather than trusting it. On Linux and macOS the limits and the hook are
-required, and the network block is reported. Everything the worker returns is rebuilt from a whitelist with size
+required, and on Linux also the seccomp filter, on macOS a blocked network probe. Landlock is reported (older kernels
+do not have it). Everything the worker returns is rebuilt from a whitelist with size
 limits.
 
 ## Read access the worker is given (Windows)
@@ -57,9 +67,10 @@ run takes a few minutes. No administrator rights are needed. The grants are reco
 ## What it does not do
 
 * **ClamAV** runs as its own program in a Job Object on Windows, not in the AppContainer.
-* On **Linux** systems that forbid unprivileged namespaces (some distributions do), the network is blocked only by the
-  Python hook; `tools.sandbox_check` says so.
-* On **Linux and macOS**, **reading** files your account can read is not blocked.
+* On **Linux kernels older than 5.13** (no Landlock), reading files your account can read is not blocked;
+  `tools.sandbox_check` says so. The network and starting programs are still refused by seccomp.
+* On **macOS**, files outside your home folder that your account can read (for example in `/Volumes` or `/tmp`) can
+  still be read.
 * It is not a virtual machine. For files you believe are targeted at you, use a disposable VM.
 
 ## Check it on your computer
@@ -68,7 +79,8 @@ run takes a few minutes. No administrator rights are needed. The grants are reco
 python -m tools.sandbox_check
 ```
 
-It starts the worker exactly as an inspection would and has it try to reach the network (the reserved test address
+It starts the worker exactly as an inspection would and has it try to read a file it creates in your home folder,
+reach the network (the reserved test address
 and loopback, at the operating-system level and from Python), write a file in your temp folder, start a program and
 use 600 MB when 300 MB is allowed. Each must say `blocked`, and on Windows the Job Object, Low integrity and the
 AppContainer must be confirmed, for it to print `PASS`. The test suite runs the same checks on Windows

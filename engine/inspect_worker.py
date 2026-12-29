@@ -81,6 +81,14 @@ def _task_selftest(req, data):
         out["start_program"] = "ALLOWED"
     except Exception as exc:
         out["start_program"] = f"blocked ({type(exc).__name__})"
+    target = req.get("read_probe")
+    if isinstance(target, str):
+        try:
+            with open(target, "rb") as fh:
+                fh.read(1)
+            out["read_user_file"] = "ALLOWED"
+        except OSError as exc:
+            out["read_user_file"] = f"blocked ({type(exc).__name__})"
     try:
         import socket
         socket.create_connection(("192.0.2.1", 9), timeout=1).close()
@@ -114,7 +122,7 @@ def main() -> int:
                 sys.path.insert(1 + i, extra)
         from engine.sandbox import IS_WINDOWS, lockdown
         sandbox = lockdown(int(msg.get("cpu_seconds", 25)), int(msg.get("memory_bytes", 1_500_000_000)),
-                           int(req.get("loopback_port", 9)) if task == "selftest" else 9)
+                           int(req.get("loopback_port", 9)) if task == "selftest" else 9, msg.get("paths") or [])
         data = sys.stdin.buffer.read(MAX_INPUT[task] + 1)
         if IS_WINDOWS and not (sandbox.get("job") and sandbox.get("integrity") == "low" and sandbox.get("appcontainer")
                                and sandbox.get("network") == "blocked" and sandbox.get("guard")):

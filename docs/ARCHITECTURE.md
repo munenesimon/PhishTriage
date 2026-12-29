@@ -133,8 +133,10 @@ the self-check: [`ISOLATION.md`](ISOLATION.md). In short:
   suspended and put in a kill-on-close Job Object (memory and CPU caps, one process, no UI access) before it runs; it
   also drops to Low integrity. Job, Low integrity, AppContainer, a blocked network probe and the guard must all be
   confirmed or the output is discarded;
-* Linux: an empty network namespace where the system allows one; macOS: a deny-network sandbox profile; both: resource
-  limits on CPU, memory and file size (zero, so it cannot write files);
+* Linux: a seccomp filter (no sockets, no programs), Landlock (reads only its code and Python, writes nothing; also
+  TCP on newer kernels) and an empty network namespace where allowed; macOS: a sandbox profile (no network, writes or
+  programs, no reading in your home folder except its code and Python); both: resource limits on CPU, memory and file
+  size (zero, so it cannot write files);
 * everywhere: a Python audit hook, installed before any input is read, that refuses sockets and starting programs;
 * a hard timeout of 20 s from the parent and an 8 s cooperative budget inside the inspector;
 * inside: at most 1,000 archive members, 20 MB decompressed per attachment, 2 MB per member, archives nested 2 deep,
