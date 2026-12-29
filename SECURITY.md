@@ -51,8 +51,10 @@ is best effort: review an export before you share it.
 
 ## Known limitations
 
-* The isolated worker's **network access is not blocked** (it has no network code; blocking it needs an AppContainer,
-  a firewall rule or a separate machine), and Low integrity blocks **writing** your files, not reading them.
+* The isolated worker is blocked from the network on Windows (AppContainer), on Linux where unprivileged network
+  namespaces are allowed, and on macOS (sandbox profile). Elsewhere only the Python-level guard applies. On Linux and
+  macOS it can still **read** files your account can read; on Windows it reads only its own code and the interpreter.
+* ClamAV runs as its own program in a Job Object on Windows, without the AppContainer.
 * MIME parsing of the message itself runs in the app (Python's standard `email` library, no third-party parser),
   bounded by size, nesting and part limits; it is fuzzed in the tests but not isolated.
 * For a file you believe was crafted against you specifically, use a disposable virtual machine.

@@ -1,8 +1,9 @@
 """Locked-down worker for everything that parses untrusted bytes. See engine/sandbox.py for the isolation model.
 
 Run as:  python -I -B engine/inspect_worker.py '<json request>'   with the untrusted bytes on stdin.
-Order matters: lock down first (Low integrity on Windows, rlimits on POSIX), then read stdin, then (Windows) confirm
-the parent has put us in a Job Object; only then parse. Writes exactly one JSON document to stdout:
+Order matters: lock down first (Low integrity and the AppContainer check on Windows, a network namespace and rlimits
+on POSIX, then the network probe and the socket/program guard), then read stdin; on Windows also confirm the Job
+Object, the AppContainer and a blocked network; only then parse. Writes exactly one JSON document to stdout:
 {"sandbox": {...what was applied...}, "result": {...}}.
 
 Tasks: inspect (archives, Office files, PDFs), yara (scan with precompiled rules), msg (Outlook .msg to MIME),
@@ -81,6 +82,14 @@ def _task_selftest(req, data):
     except Exception as exc:
         out["start_program"] = f"blocked ({type(exc).__name__})"
     try:
+        import socket
+        socket.create_connection(("192.0.2.1", 9), timeout=1).close()
+        out["network_from_python"] = "ALLOWED"
+    except PermissionError as exc:
+        out["network_from_python"] = f"blocked ({type(exc).__name__})"
+    except OSError as exc:
+        out["network_from_python"] = f"not blocked ({type(exc).__name__})"
+    try:
         blob = bytearray(int(req.get("allocate_bytes", 0)))
         out["allocate_over_limit"] = f"ALLOWED ({len(blob)} bytes)"
     except MemoryError:
@@ -103,14 +112,13 @@ def main() -> int:
         for i, extra in enumerate(msg.get("paths") or []):   # the venv's packages first (see worker_python)
             if isinstance(extra, str):
                 sys.path.insert(1 + i, extra)
-        from engine.sandbox import IS_WINDOWS, in_job_windows, lockdown
+        from engine.sandbox import IS_WINDOWS, lockdown
         sandbox = lockdown(int(msg.get("cpu_seconds", 25)), int(msg.get("memory_bytes", 1_500_000_000)))
-        data = sys.stdin.buffer.read(MAX_INPUT[task] + 1)          # the parent assigns the job before writing this
-        if IS_WINDOWS:
-            sandbox["job"] = in_job_windows()
-            if not sandbox["job"] or sandbox.get("integrity") != "low":
-                _emit(sandbox, {"status": "failed", "notes": ["Isolation was not in place; nothing was parsed."]})
-                return 0
+        data = sys.stdin.buffer.read(MAX_INPUT[task] + 1)
+        if IS_WINDOWS and not (sandbox.get("job") and sandbox.get("integrity") == "low" and sandbox.get("appcontainer")
+                               and sandbox.get("network") == "blocked" and sandbox.get("guard")):
+            _emit(sandbox, {"status": "failed", "notes": ["Isolation was not in place; nothing was parsed."]})
+            return 0
         if len(data) > MAX_INPUT[task]:
             _emit(sandbox, {"status": "failed", "notes": ["The input is too large to process."]})
             return 0

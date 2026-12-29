@@ -33,5 +33,9 @@ if ($LASTEXITCODE -eq 0) {
   $results | ForEach-Object { Write-Host $_ }
 }
 & $py -m pip install pytest pypdf cryptography 2>&1 | Out-Null
+# The isolated worker runs in a Windows AppContainer with no network access; give it read-only access to its own
+# code and the interpreter (not your documents). Undo with: python -m tools.sandbox_setup --undo
+& $py -m tools.sandbox_setup
+& $py -m tools.sandbox_check
 Write-Host "`nSetup finished. Next: .\run_tests.ps1   then   .\run.ps1"
 Stop-Transcript | Out-Null

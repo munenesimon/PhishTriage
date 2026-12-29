@@ -8,15 +8,27 @@ Windows
     system settings, killed when PhishTriage closes the job, and no error dialogs.
   * Low integrity: the worker lowers its own token to the Low integrity level before reading its input, so it cannot
     write to your files, the registry outside its own low-integrity areas, or other processes of yours.
-  * Minimal environment (no API keys or tokens), its own empty working folder, no console window.
+  * AppContainer with no capabilities (engine/appcontainer.py): Windows refuses every network connection, and the
+    worker can read only what it was granted (its own code and the interpreter), not your documents.
+  * Minimal environment (no API keys or tokens), no console window.
+Linux
+  * A new, empty network namespace where the system allows unprivileged ones (no interfaces: no network at all).
+macOS
+  * Started under sandbox-exec with a profile that denies all network access.
 POSIX
   * rlimits: CPU time, address space, file size 0 (it cannot create or grow files), no core dumps.
+Everywhere
+  * A Python audit hook, installed before any input is read and impossible to remove, refuses every socket and every
+    attempt to start a program. It is a second layer: native code could bypass it, the operating-system layers not.
+  * A network probe before the hook: a TCP connection to a reserved test address (192.0.2.1, never routed) and to
+    this computer's loopback. "blocked" means the operating system refused it.
 
-The worker reports what was applied. On Windows the parent requires the job and Low integrity to be confirmed;
-otherwise the output is discarded and the item is reported as not processed (fail closed).
+The worker reports what was applied. On Windows the parent requires the job, Low integrity, the AppContainer, a
+blocked network probe and the guard to be confirmed; elsewhere the limits and the guard (the network block is
+reported, and is applied where the system allows it). Otherwise the output is discarded and the item is reported as
+not processed (fail closed).
 
-What this does NOT do: block network access or reading files your account can read (that needs an AppContainer
-or a separate machine). The worker contains no network code; these limits contain what a parser exploit could do.
+What this does NOT do on Linux and macOS: block reading files your account can read. It is not a virtual machine.
 """
 from __future__ import annotations
 
@@ -31,7 +43,10 @@ from pathlib import Path
 from typing import Any
 
 IS_WINDOWS = os.name == "nt"
+IS_MAC = sys.platform == "darwin"
 WORKER = Path(__file__).with_name("inspect_worker.py")
+SANDBOX_EXEC = "/usr/bin/sandbox-exec"
+MAC_PROFILE = "(version 1)(allow default)(deny network*)"
 _ENV_KEEP = ("SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "PATH", "TEMP", "TMP", "LANG", "LC_ALL")
 MAX_OUTPUT = 40_000_000
 
@@ -226,6 +241,67 @@ def in_job_windows() -> bool:
     return bool(k.IsProcessInJob(k.GetCurrentProcess(), None, ctypes.byref(res))) and bool(res.value)
 
 
+def isolate_network_linux() -> bool:
+    """Move this (single-threaded) process into a new user + network namespace: no interfaces, no routes."""
+    if not sys.platform.startswith("linux"):
+        return False
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        return libc.unshare(0x10000000 | 0x40000000) == 0            # CLONE_NEWUSER | CLONE_NEWNET
+    except (OSError, AttributeError):
+        return False
+
+
+PROBE_PUBLIC = ("192.0.2.1", 9)                  # TEST-NET-1 (RFC 5737): reserved, never routed on the internet
+PROBE_LOOPBACK = ("127.0.0.1", 9)
+
+
+def probe_network(addr: tuple[str, int], timeout: float = 0.3) -> str:
+    """"blocked" if the operating system refused the connection; "open" if it was attempted (it times out, is
+    refused by the other end, or connects)."""
+    import errno
+    import socket
+    blocked = {errno.EACCES, errno.EPERM, errno.ENETUNREACH, 10013, 10051}   # 10013/10051: WSAEACCES/WSAENETUNREACH
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    except OSError as exc:
+        return "blocked" if (exc.errno in blocked or getattr(exc, "winerror", None) in blocked) else "unknown"
+    try:
+        s.settimeout(timeout)
+        s.connect(addr)
+        return "open"
+    except (socket.timeout, ConnectionRefusedError, ConnectionResetError):
+        return "open"
+    except OSError as exc:
+        return "blocked" if (exc.errno in blocked or getattr(exc, "winerror", None) in blocked) else "open"
+    finally:
+        s.close()
+
+
+GUARDED_EVENTS = ("socket.__new__", "socket.connect", "socket.bind", "socket.getaddrinfo", "socket.gethostbyname",
+                  "socket.gethostbyaddr", "socket.getnameinfo", "socket.sendto", "socket.sendmsg",
+                  "subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.startfile", "os.fork",
+                  "os.forkpty", "_winapi.CreateProcess", "ctypes.dlopen")
+_GUARD_ON = False
+
+
+def install_guard() -> bool:
+    """Refuse sockets and new programs from Python for the rest of this process (audit hooks cannot be removed).
+    Also refuses loading further native libraries through ctypes, so the guard cannot be undone that way."""
+    global _GUARD_ON
+    if _GUARD_ON:
+        return True
+    blocked = frozenset(GUARDED_EVENTS)
+
+    def hook(event: str, args: tuple) -> None:
+        if event in blocked:
+            raise PermissionError(f"blocked in the isolated worker: {event}")
+
+    sys.addaudithook(hook)
+    _GUARD_ON = True
+    return True
+
+
 def apply_rlimits(cpu_seconds: int, memory_bytes: int) -> dict[str, int]:
     """POSIX limits. Returns what was applied."""
     applied: dict[str, int] = {}
@@ -243,30 +319,68 @@ def apply_rlimits(cpu_seconds: int, memory_bytes: int) -> dict[str, int]:
 
 
 def lockdown(cpu_seconds: int, memory_bytes: int) -> dict[str, Any]:
-    """Called by the worker before it reads any untrusted byte."""
+    """Called by the worker before it reads any untrusted byte. Order: OS layers, probe, then the guard."""
     if IS_WINDOWS:
         try:
-            return {"platform": "windows", **lower_integrity_windows()}
+            out: dict[str, Any] = {"platform": "windows", **lower_integrity_windows()}
         except Exception as exc:                                         # report, the parent decides
-            return {"platform": "windows", "integrity": "unknown", "error": type(exc).__name__}
-    return {"platform": "posix", "rlimits": apply_rlimits(cpu_seconds, memory_bytes)}
+            out = {"platform": "windows", "integrity": "unknown", "error": type(exc).__name__}
+        try:
+            from engine.appcontainer import token_is_appcontainer
+            out["appcontainer"] = token_is_appcontainer()
+        except Exception:
+            out["appcontainer"] = False
+        try:
+            out["job"] = in_job_windows()              # the parent assigns the job before the worker starts running
+        except Exception:
+            out["job"] = False
+    else:
+        out = {"platform": "posix", "netns": isolate_network_linux(),
+               "rlimits": apply_rlimits(cpu_seconds, memory_bytes)}
+    out["network"] = probe_network(PROBE_PUBLIC)
+    out["network_loopback"] = probe_network(PROBE_LOOPBACK)
+    out["guard"] = install_guard()
+    return out
 
 
 def confirmed(sandbox: dict[str, Any]) -> tuple[bool, str]:
     """Did the worker run fully locked down? On Windows: in the job AND at Low integrity."""
     if not isinstance(sandbox, dict):
         return False, "the worker did not report its isolation"
+    if sandbox.get("guard") is not True:
+        return False, "the worker's network and program guard was not installed"
     if sandbox.get("platform") == "windows":
         if sandbox.get("job") is not True:
             return False, "the worker was not inside its Job Object"
         if sandbox.get("integrity") != "low":
             return False, f"the worker did not reach Low integrity ({sandbox.get('integrity', 'unknown')})"
+        if sandbox.get("appcontainer") is not True:
+            return False, "the worker was not inside its AppContainer"
+        if sandbox.get("network") != "blocked":
+            return False, f"the worker's network was not blocked ({sandbox.get('network', 'unknown')})"
         return True, ""
     if sandbox.get("platform") == "posix":
         need = {"RLIMIT_FSIZE", "RLIMIT_CPU"}
         missing = need - set(sandbox.get("rlimits") or {})
         return (not missing), ("" if not missing else f"limits not applied: {', '.join(sorted(missing))}")
     return False, "unknown platform"
+
+
+_GRANTED = False
+
+
+def _prepare_appcontainer(exe: str) -> str:
+    """Make sure the container exists and may read what the worker needs (once per app run). Returns a problem or ''."""
+    global _GRANTED
+    if _GRANTED:
+        return ""
+    from engine.appcontainer import app_site_paths, grant_read_access
+    try:
+        res = grant_read_access(exe, app_site_paths())
+    except OSError as exc:
+        return f"AppContainer: {exc.args[-1]}"
+    _GRANTED = not res["failed"]
+    return ""                       # failed grants are not fatal: Windows-owned folders are readable anyway
 
 
 # ------------------------------------------------------------------------------------------------ parent side
@@ -277,6 +391,8 @@ def run_worker(task: str, request: dict[str, Any], data: bytes, *, timeout: floa
     req = json.dumps({"task": task, "request": request, "memory_bytes": memory_bytes, "cpu_seconds": int(timeout) + 5,
                       "paths": paths})
     argv = cmd or [exe, "-I", "-B", str(WORKER), req]
+    if IS_MAC and Path(SANDBOX_EXEC).is_file():
+        argv = [SANDBOX_EXEC, "-p", MAC_PROFILE, *argv]
     job = None
     try:
         with tempfile.TemporaryDirectory(prefix="phishtriage-worker-") as workdir:
@@ -287,19 +403,28 @@ def run_worker(task: str, request: dict[str, Any], data: bytes, *, timeout: floa
                     return WorkerRun("failed", note=f"Isolation could not be set up (job object: {exc.args[-1]}), so "
                                                     "the file was not processed.")
             try:
-                proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                        env=minimal_env(), cwd=workdir,
-                                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                if IS_WINDOWS:
+                    problem = _prepare_appcontainer(argv[0])
+                    if problem:
+                        return WorkerRun("failed", note=f"Isolation could not be set up ({problem}), so the file was "
+                                                        "not processed.")
+                    from engine.appcontainer import ROOT as APP_ROOT, ContainedProcess
+                    proc = ContainedProcess(argv, minimal_env(), cwd=str(APP_ROOT / "engine"))   # started suspended
+                else:
+                    proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                            stderr=subprocess.DEVNULL, env=minimal_env(), cwd=workdir)
             except OSError as exc:
-                return WorkerRun("failed", note=f"The isolated process could not be started ({type(exc).__name__}).")
+                return WorkerRun("failed", note=f"The isolated process could not be started ({type(exc).__name__}"
+                                                f"{': ' + str(exc.args[-1]) if exc.args else ''}).")
             if job is not None:
                 try:
-                    job.assign(int(proc._handle))                      # BEFORE any untrusted byte is sent
+                    job.assign(proc.handle)                            # BEFORE it runs, and before any byte is sent
                 except OSError as exc:
                     proc.kill()
                     proc.communicate()
                     return WorkerRun("failed", note=f"Isolation could not be applied ({exc.args[-1]}), so the file was "
                                                     "not processed.")
+                proc.resume()
             try:
                 out, _ = proc.communicate(input=data, timeout=timeout)
             except subprocess.TimeoutExpired:

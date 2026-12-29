@@ -129,15 +129,19 @@ Attachment inspection (PDF, ZIP, Office), YARA scanning and Outlook `.msg` conve
 the self-check: [`ISOLATION.md`](ISOLATION.md). In short:
 * `python -I -B` (ignores environment variables and user site-packages), a minimal environment with no keys, tokens or
   proxy settings, an empty working directory, and the untrusted bytes passed on stdin;
-* Windows: a kill-on-close Job Object (memory and CPU caps, one process, no UI access) assigned before any byte is
-  sent, and the worker drops to Low integrity before reading; both must be confirmed or the output is discarded;
-* Linux and macOS: resource limits on CPU, memory and file size (zero, so it cannot write files);
+* Windows: an AppContainer with no capabilities (no network; it reads only its own code and the interpreter), started
+  suspended and put in a kill-on-close Job Object (memory and CPU caps, one process, no UI access) before it runs; it
+  also drops to Low integrity. Job, Low integrity, AppContainer, a blocked network probe and the guard must all be
+  confirmed or the output is discarded;
+* Linux: an empty network namespace where the system allows one; macOS: a deny-network sandbox profile; both: resource
+  limits on CPU, memory and file size (zero, so it cannot write files);
+* everywhere: a Python audit hook, installed before any input is read, that refuses sockets and starting programs;
 * a hard timeout of 20 s from the parent and an 8 s cooperative budget inside the inspector;
 * inside: at most 1,000 archive members, 20 MB decompressed per attachment, 2 MB per member, archives nested 2 deep,
   and compression ratios above 100 are never fully read. The PDF reader (`pdf_content.py`, written for this project with
   no third-party PDF library) adds limits on objects, decoded bytes, drawing operations, form nesting and pages.
 
-The worker has no code that makes network calls, but no operating-system network block is applied. Any failure, timeout
+The worker has no code that makes network calls, and the operating system blocks it from the network as above. Any failure, timeout
 or limit becomes a `partial` result and an `INS-009` finding: unknown, not clean. Attachment bytes are never written to
 disk or stored.
 
