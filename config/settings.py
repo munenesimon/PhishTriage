@@ -9,7 +9,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-APP_VERSION = "1.7.0"
+APP_VERSION = "1.7.1"
 
 SUBDIRS = ("reports/PDF", "reports/JSON", "evidence", "logs", "temp")
 

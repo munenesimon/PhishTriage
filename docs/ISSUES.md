@@ -68,6 +68,11 @@ broken From line before the headers; CNT-016 advance-fee story; CNT-017 CEO-frau
 Decided against for now, with reasons in round 29: a general single-medium rule, script markup in content, S/MIME
 structure checks, SND-003 relief for bulk-mail providers, and the reverse link-text case.
 
+## Detection: rules 1.6.1 (CALIBRATION.md round 32)
+Rollback point: branch `baseline-rules-1.6.0`. Adopted: look-alike spellings for SND-004, SND-014 disguised display
+names, CNT-018 call-back scams. No legitimate message changed band in any set. Still open: phishing sent through
+genuine platforms (no measurement set), Spanish wording beyond the rc16 patterns.
+
 ## Decisions
 * Migrations: small built-in runner (idempotent steps) instead of Alembic.
 * Deletion: a file that cannot be removed keeps the row and reports the error; paths outside the data directory are never deleted. Exports named after the reference are deleted with the investigation.

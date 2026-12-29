@@ -265,7 +265,56 @@ def analyze_content(ctx: AnalysisContext) -> list[Finding]:
             out.append(Finding(rule_id, Category.CONTENT, sev, title, why, "body", EvidenceStatus.VERIFIED,
                                {"matches": hits, "message_paths": paths}, signal_group=f"content-{rule_id}"))
     out += _mentioned_attachment(ctx)
+    out += _callback_scam(ctx)
     return out
+
+
+# Callback ("telephone-oriented") scams: a fake renewal, order or charge, and a phone number to call to cancel or
+# dispute it. There is usually no link at all, so link checks see nothing; the call leads to a remote-access tool or
+# a "refund" payment. Genuine bank and shop notices with a phone number also link to their own site, so a link on
+# the sender's own domain keeps this rule from firing (round 32).
+_CB_AMOUNT = re.compile(r"(?i)(?:[$€£₹]|\b(?:usd|eur|gbp|kes|ksh|inr)\b)\s?\d[\d,]*(?:\.\d\d)?"
+                        r"|\b\d[\d,]*\.\d\d\s?(?:usd|eur|gbp|dollars)\b")
+_CB_CHARGE = re.compile(r"(?i)\b(renew(ed|al)?|charged?|deducted|debited|order(ed)?|invoice|transaction|purchase[ds]?|"
+                        r"subscription|billing|payment|refund|auto[- ]?pay)\b")
+_CB_OBJECT = r"(this|the|your|that|above|said)\s+(\w+\s+){0,2}?(charge|payment|order|purchase|transaction|renewal|" \
+             r"subscription|invoice|debit|deduction|amount|plan|membership)"
+_CB_DISPUTE = re.compile(
+    r"(?i)\b(if (you )?(did not|didn'?t|didn’t|do not|don'?t)\s+(\w+\s+){0,2}?(authori[sz]e|make|place|recogni[sz]e|"
+    r"request|order|initiate)\s+" + _CB_OBJECT + r"|to (cancel|stop|reverse|dispute)\s+" + _CB_OBJECT +
+    r"|(cancel|dispute|reverse)\s+" + _CB_OBJECT + r"|for (a|your) (full )?refund|to (claim|request|get) (a|your) refund"
+    r"|not (you|authori[sz]ed by you)\?)")
+_CB_PHONE = re.compile(r"(?<![\w/=.-])(\+?\d{1,3}[\s.-]?)?\(?\d{2,4}\)?[\s.-]\d{3,4}[\s.-]\d{3,4}(?![\w/-])")
+_CB_CALL = re.compile(r"(?i)\b(call|dial|phone|contact|helpline|help ?desk|support|toll[- ]?free|customer care|"
+                      r"billing (team|department)|reach us)\b")
+
+
+def _callback_scam(ctx: AnalysisContext) -> list[Finding]:
+    from engine.domains import registrable_domain
+    top = ctx.parsed.top
+    frm = top.from_[0] if top.from_ else None
+    from_reg = registrable_domain(frm.domain.lower()) if frm and frm.domain else ""
+    if from_reg and any(u.scheme in ("http", "https") and registrable_domain((u.host or "").lower()) == from_reg
+                        and any(s.startswith("html:a") or s == "text" for s in u.sources) for u in ctx.parsed.urls):
+        return []                                            # the sender links to its own site: not this pattern
+    body = "\n".join(p for p in (top.subject, top.text_body, top.html_visible_text) if p)[:200_000]
+    amount, charge, dispute = _CB_AMOUNT.search(body), _CB_CHARGE.search(body), _CB_DISPUTE.search(body)
+    if not (amount and charge and dispute):
+        return []
+    for m in _CB_PHONE.finditer(body):
+        if not 9 <= len(re.sub(r"\D", "", m.group(0))) <= 15:
+            continue
+        if _CB_CALL.search(body[max(0, m.start() - 80): m.end() + 20]):
+            return [Finding("CNT-018", Category.CONTENT, Severity.MEDIUM, "Call-back scam: a charge to dispute by phone",
+                            "The message reports a payment, renewal or order and asks you to phone a number to cancel "
+                            "or dispute it, without a link to the sender's own site. Fake renewals and orders work "
+                            "this way: the person who answers asks for remote access to your computer or for a "
+                            "\"refund\" payment. Check charges in your account through the official app or website.",
+                            "body", EvidenceStatus.VERIFIED,
+                            {"amount": amount.group(0), "dispute": " ".join(dispute.group(0).split())[:120],
+                             "phone": " ".join(m.group(0).split()), "context": _context(body, m, 60)},
+                            signal_group="content-CNT-018")]
+    return []
 
 
 # "Please see the attached invoice" with nothing attached: the file is often replaced by a link. A note, 0 points.

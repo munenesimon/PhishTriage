@@ -1,5 +1,5 @@
 {
-  "version": "1.6.0",
+  "version": "1.6.1",
   "status": "calibrated against tests/fixtures/labelled_corpus (see docs/CALIBRATION.md); re-run tools/corpus_eval after any change",
   "detection": {
     "domain": {
@@ -217,6 +217,8 @@
     "CNT-016": 14,
     "ATT-010": 0,
     "CNT-017": 14,
+    "CNT-018": 14,
+    "SND-014": 10,
     "URL-016": 0,
     "AV-001": 35,
     "YAR-001": {
@@ -270,7 +272,8 @@
         "CNT-005",
         "CNT-006",
         "CNT-009",
-        "CNT-017"
+        "CNT-017",
+        "CNT-018"
       ],
       "sender_anomaly": [
         "SND-001",
@@ -279,6 +282,7 @@
         "SND-011",
         "SND-012",
         "SND-013",
+        "SND-014",
         "LKD-002",
         "LKD-003",
         "LKD-004"

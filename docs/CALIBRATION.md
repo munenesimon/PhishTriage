@@ -671,3 +671,34 @@ The alert still rated Medium asks the reader to "update your account and payment
 not a notice) and says "immediately": the same words as subscription phishing. Measured separately, 26 of the 47
 genuine alerts pass DMARC with every link on the sender's own domain, against 0 of 58 hand-labelled recent phishing
 and scams; this one has four links to another domain, so it would not qualify. Not changed in this round.
+
+## Round 32: rules 1.6.1, disguised display names and call-back scams
+Rollback point: branch `baseline-rules-1.6.0`. The two gaps came from VALIDATION.md (known limitations, and the
+third-party destinations study). The rules and their points were set before the full measurement; the only change
+after looking at data was narrowing CNT-018's "if you didn't…" wording to wording about a charge, after a prototype
+matched 3 old newsletters (Enron, SpamAssassin) that offer a sales number "to cancel" a subscription.
+
+* **SND-004 (18 points, unchanged) now also matches look-alike spellings.** Hidden characters are removed and letters
+  folded to the shapes they imitate (the same folding as the look-alike domain checks), so `PayPaI`, `Pаypal`
+  (Cyrillic а) and `Coi\u200bnbase` count as the brand. Evidence says when the spelling was a look-alike.
+* **SND-014 (10 points, new, sender anomaly): disguised display name.** Invisible formatting characters (zero-width
+  characters, bidirectional controls, soft hyphens; not the joiners inside emoji), or a word mixing Latin with
+  look-alike alphabets (Cyrillic, Greek, Armenian, Cherokee, Tai and others). Chinese, Japanese, Korean, Arabic, Hebrew,
+  Indic and Thai text is left out, because real names mix those with Latin.
+* **CNT-018 (14 points, new, request wording): call-back scam.** An amount, a charge, renewal or order, wording to
+  dispute or cancel *that charge*, and a phone number beside "call / contact / helpline". It is not raised when the
+  message links to the sender's own site, as genuine bank and shop notices do.
+
+| Set | 1.6.0 | 1.6.1 |
+| --- | --- | --- |
+| All legitimate public sets (~46,000), SpaPhish legitimate, templates | | unchanged: not one message changed band |
+| Owner's security alerts (47), promotions (1,705), transactional (41) | 1 / 38 / 1 Medium | unchanged; no promotion changed score |
+| phishing_pot tuning half (6,432) | 52.19% | 52.52% (+21: SND-014 12, CNT-018 7, SND-004 2) |
+| Nazario (1,565) | 37.19% | 37.57% (+6, SND-004) |
+| Recent phishing_pot, held out (1,316) | 367 | 372 (+5, SND-014); hand-labelled P+F 20/39 → 21/39 |
+| EPVME, advance-fee, short phishing, spam sets | | unchanged |
+
+Small gains, as expected: these are narrow patterns. What they catch was previously rated Low: fake Norton, LifeLock
+and "subscription renewed" mails with a number to call, and senders named like `MеtаMаsk-Team`, `[ LΕDGΕR ]`,
+`P‎r‎i‎m‎e` or `Lеdgеr Rесоvеrу`. Phishing sent through genuine platforms (VALIDATION.md study) is still not measured:
+our sets have almost none of it.

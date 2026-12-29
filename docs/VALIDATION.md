@@ -131,6 +131,7 @@ other criterion passed on rc16, P4 narrowly and on a small sample. Release notes
 * **Recent phishing detection is about half:** 51.3% of hand-labelled credential, account and payment phishing (39
   messages, roughly 35% to 67%); prize and survey scams 36.8%; online-casino spam 10.3%.
 * **Look-alike brand names in the sender's display name** (homoglyphs, hidden characters) are not flagged.
+  *Addressed in rules 1.6.1 (CALIBRATION.md round 32: SND-004 look-alike spellings, SND-014).*
 * **Lookups:** VirusTotal raised phishing caught from 11 to 14 of 20 with no new false alarms; OTX and AbuseIPDB added
   nothing in this sample.
 * **Messages over 25 MB are refused** by design.
@@ -202,7 +203,9 @@ A hand check of the 48 click-tracked phishing_pot tuning-half messages found 30 
   Zendesk- and SurveyMonkey-sent messages), so detection of it is **not measured**. A relief for "authenticated sender
   plus known-platform link" would reward this attack, so it is rejected.
 * **Rule candidates (not adopted; each needs a measured round):**
-  - for platform-sent notices, a phone number to call about a charge (callback phishing);
+  - for platform-sent notices, a phone number to call about a charge (callback phishing); *rules 1.6.1 add CNT-018
+    for call-back scams without a link to the sender's site (round 32); inside genuine platform mail, which links
+    to the platform, it is still not covered*;
   - a validation set of platform-abuse phishing;
   - adding companies' own other domains to `brand_owned_domains` (this changes no score today).
 

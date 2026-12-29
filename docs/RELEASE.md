@@ -85,3 +85,4 @@ unreleased app build.
   public key to that file, and sign the next tag with it. Earlier tags still verify only against the old key.
 * First release: 1.6.0 (notes in `docs/release-notes/1.6.0.md`).
 * 1.7.0: the isolated worker is network-blocked (notes in `docs/release-notes/1.7.0.md`).
+* 1.7.1: rules 1.6.1, disguised display names and call-back scams (notes in `docs/release-notes/1.7.1.md`).

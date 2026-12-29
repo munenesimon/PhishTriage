@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 
 from engine.context import AnalysisContext
-from engine.domains import has_public_suffix, registrable_domain, split_domain
+from engine.domains import has_public_suffix, registrable_domain, skeleton, split_domain
 from engine.email_parser import Address, MessageRecord
 from engine.findings import Category, EvidenceStatus, Finding, Severity
 
@@ -244,22 +245,84 @@ def _analyze_message(ctx: AnalysisContext, rec: MessageRecord) -> list[Finding]:
                                signal_group=f"sender-dn{at}"))
         else:
             tokens = set(re.findall(r"[a-z0-9]+", name.casefold()))
+            # Look-alike spellings too: hidden characters removed, then letters folded to the shapes they imitate
+            # ('PayPaI', 'Pаypal' with a Cyrillic а, 'Pay\u200bPal'). Same rule, same points (round 32).
+            shapes = {skeleton(t) for t in re.findall(r"\w+", _visible_name(name))}
             for w in ctx.watch:
-                if len(w.label) >= 3 and w.label in tokens and from_reg != w.domain \
-                        and split_domain(from_reg)[1] != w.label:
+                if len(w.label) < 3 or from_reg == w.domain or split_domain(from_reg)[1] == w.label:
+                    continue
+                plain = w.label in tokens
+                if plain or skeleton(w.label) in shapes:
                     out.append(Finding("SND-004", Category.SENDER, Severity.MEDIUM,
                                        f"Display name uses '{w.label}' but the domain is unrelated",
-                                       f"The display name mentions {w.label!r} while the message was sent from {from_reg}, "
-                                       "which is not a known domain for that name. Display names are not verified by mail systems.",
+                                       f"The display name mentions {w.label!r}"
+                                       f"{'' if plain else ' (spelled with look-alike or hidden characters)'} while the "
+                                       f"message was sent from {from_reg}, which is not a known domain for that name. "
+                                       "Display names are not verified by mail systems.",
                                        f"header:From{at}", EvidenceStatus.VERIFIED,
                                        {"display_name": name, "brand_domain": w.domain, "actual_domain": from_reg,
-                                        "watch_kind": w.kind},
+                                        "watch_kind": w.kind, "lookalike_spelling": not plain},
                                        signal_group=f"sender-dn{at}"))
                     break
             else:
                 found = _brand_from_own_images(ctx, rec.path, name, tokens, from_reg, at)
                 out.extend(found or _brand_from_text_claims(ctx, rec, name, from_reg, at))
+        out.extend(_disguised_display_name(name, at))
     return out
+
+
+# Formatting characters that show nothing: zero-width space/joiners, word joiner, invisible operators, BOM, soft
+# hyphen, Arabic letter mark, Mongolian vowel separator, and the bidirectional controls that reorder text.
+_HIDDEN_CHARS = re.compile("[\u00ad\u061c\u180e\u200b\u200c\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]")
+_ZWJ = "\u200d"
+# Alphabets with letters that look like Latin ones. A word mixing Latin with these is a disguise; Chinese, Japanese,
+# Korean, Arabic, Hebrew, Indic and Thai text are left out (real names mix them with Latin).
+_LOOKALIKE_SCRIPTS = ("CYRILLIC", "GREEK", "ARMENIAN", "CHEROKEE", "COPTIC", "TAI", "LISU", "VAI", "OSAGE", "GOTHIC")
+
+
+def _is_emoji(ch: str) -> bool:
+    return unicodedata.category(ch) == "So" or 0x1F000 <= ord(ch) <= 0x1FAFF or ch == "\ufe0f"
+
+
+def _hidden_in_name(name: str) -> list[str]:
+    found = [f"U+{ord(c):04X}" for c in _HIDDEN_CHARS.findall(name)]
+    for i, ch in enumerate(name):                         # a zero-width joiner inside an emoji sequence is normal
+        if ch == _ZWJ and not ((i and _is_emoji(name[i - 1])) or (i + 1 < len(name) and _is_emoji(name[i + 1]))):
+            found.append("U+200D")
+    return sorted(set(found))
+
+
+def _visible_name(name: str) -> str:
+    return _HIDDEN_CHARS.sub("", name).replace(_ZWJ, "")
+
+
+def _mixed_script_words(name: str) -> list[str]:
+    out = []
+    for word in re.findall(r"\w+", _visible_name(name)):
+        scripts = set()
+        for ch in word:
+            if ch.isalpha():
+                try:
+                    scripts.add(unicodedata.name(ch).split()[0])
+                except ValueError:
+                    pass
+        if "LATIN" in scripts and any(s in scripts for s in _LOOKALIKE_SCRIPTS):
+            out.append(word)
+    return out
+
+
+def _disguised_display_name(name: str, at: str) -> list[Finding]:
+    hidden, mixed = _hidden_in_name(name), _mixed_script_words(name)
+    if not (hidden or mixed):
+        return []
+    how = " and ".join(x for x in (("invisible characters" if hidden else ""),
+                                   ("words mixing Latin with look-alike letters" if mixed else "")) if x)
+    return [Finding("SND-014", Category.SENDER, Severity.MEDIUM, "Display name is disguised",
+                    f"The sender's display name contains {how}. They make a name look like a known one, or slip it "
+                    "past filters, while reading differently to a computer; genuine senders have no reason to use them.",
+                    f"header:From{at}", EvidenceStatus.VERIFIED,
+                    {"display_name": name, "hidden_characters": hidden, "mixed_script_words": mixed[:5]},
+                    signal_group=f"sender-dn{at}")]
 
 
 GENERIC_LABELS = {"www", "mail", "email", "cdn", "img", "images", "static", "assets", "media", "news", "info", "team",
