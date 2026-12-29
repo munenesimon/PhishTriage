@@ -50,7 +50,9 @@ scoring/correlation, risk/confidence separation, PDF and redacted exports, resto
   the four CI checks are required, force pushes and deletion are blocked, the maintainer can still push directly.
 * DONE: dependency lock files with SHA-256 hashes (`requirements.lock`, `requirements-dev.lock`), used by setup and
   CI with `--require-hashes`; third-party licence list (`THIRD_PARTY_LICENSES.md`).
-* OPEN: signed tags and release files; network blocking for the isolated worker.
+* DONE: signed releases. Tags are signed with the maintainer's SSH key (`.github/allowed_signers`), and the Release
+  workflow publishes the source archives, SBOM and checksums only for a verified tag. First release: 1.6.0.
+* OPEN: network blocking for the isolated worker.
 * DONE: licence chosen: the PhishTriage Evaluation Licence (proprietary, all rights reserved; 90-day evaluation for
   organisations, personal non-commercial learning use for individuals; commercial licences separately). See LICENSE.
 * OPEN: the message's own MIME parsing still runs in-process (bounded and fuzzed, not isolated).

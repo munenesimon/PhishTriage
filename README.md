@@ -29,7 +29,7 @@ Rule-based and transparent: no ML, chatbot, cloud account or API key needed for 
   payloads). The IP Locator works offline, with optional GeoLite2 country and network notes.
 * **Phase 8 so far:** all untrusted parsing in an isolated worker (Windows Job Object at Low integrity, failing
   closed), investigations kept when files cannot be written, failure-path and fuzz tests, CI on Linux and Windows,
-  dependency audit, and [`SECURITY.md`](SECURITY.md). Still open: signed releases. Licence: [proprietary evaluation licence](LICENSE).
+  dependency audit, and [`SECURITY.md`](SECURITY.md). Releases are signed from 1.6.0 (see [`docs/RELEASE.md`](docs/RELEASE.md)). Licence: [proprietary evaluation licence](LICENSE).
   See `docs/ISSUES.md`.
 
 A risk band is a triage aid, never a verdict. Missing or unknown results are not evidence a message is safe.

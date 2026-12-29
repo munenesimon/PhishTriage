@@ -79,6 +79,8 @@ unreleased app build.
 * The PhishTriage Evaluation Licence (`LICENSE`). Each release keeps `LICENSE` and the README licence section unchanged
   unless the licence version changes. Third-party licences: `THIRD_PARTY_LICENSES.md`.
 
-## Not yet in place
-* The first signed release: the Release workflow refuses every tag until a public key is in
-  `.github/allowed_signers`.
+## Signing key (in place)
+* `.github/allowed_signers` holds the maintainer's key (ED25519, `SHA256:UtK0ge3qFyhucSnP7TnCfi1ycMZDt0XtlbVOqjnaI+A`),
+  for the GitHub noreply address that tags are made with. To replace a lost or exposed key, remove it on GitHub, add the new
+  public key to that file, and sign the next tag with it. Earlier tags still verify only against the old key.
+* First release: 1.6.0 (notes in `docs/release-notes/1.6.0.md`).
