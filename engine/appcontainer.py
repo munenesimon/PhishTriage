@@ -159,6 +159,7 @@ def needed_paths(exe: str, site_paths: list[str]) -> list[tuple[str, bool | None
     list of names only (PhishTriage's top folder, so Python can find `engine` in it; nothing below is opened)."""
     out: list[tuple[str, bool | None]] = [(str(ROOT), None), (str(ROOT / "engine"), True), (str(ROOT / "config"), True)]
     home = Path(exe).resolve().parent
+    out.append((str(home), None))                    # sys.path holds the interpreter's folder: Python lists it
     for f in sorted(home.iterdir()):
         if f.is_file() and f.suffix.lower() in (".exe", ".dll", ".zip", "._pth"):
             out.append((str(f), False))
@@ -168,6 +169,7 @@ def needed_paths(exe: str, site_paths: list[str]) -> list[tuple[str, bool | None
     lib = home / "Lib"
     app_sites = {str(Path(p).resolve()).lower() for p in site_paths}
     if lib.is_dir():
+        out.append((str(lib), None))                 # Python must list Lib to find the standard library in it
         for child in sorted(lib.iterdir()):
             if child.name.lower() == "site-packages" and str(child.resolve()).lower() not in app_sites:
                 continue                                         # a venv's base packages: not needed, not granted
@@ -243,7 +245,7 @@ def _env_block(env: dict[str, str]) -> ctypes.Array:
 class ContainedProcess:
     """A started-suspended AppContainer process with stdin/stdout pipes. Mirrors the parts of Popen we use."""
 
-    def __init__(self, argv: list[str], env: dict[str, str], cwd: str | None) -> None:
+    def __init__(self, argv: list[str], env: dict[str, str], cwd: str | None, capture_stderr: bool = False) -> None:
         import msvcrt
         k, u, a, w = _api()
         self._k = k
@@ -259,6 +261,12 @@ class ContainedProcess:
             handles += [in_r.value, in_w.value, out_r.value, out_w.value]
             k.SetHandleInformation(in_w, HANDLE_FLAG_INHERIT, 0)          # our ends stay ours
             k.SetHandleInformation(out_r, HANDLE_FLAG_INHERIT, 0)
+            err_r, err_w = w.HANDLE(), w.HANDLE()
+            if capture_stderr:                                             # diagnostics only (tools.sandbox_check)
+                if not k.CreatePipe(ctypes.byref(err_r), ctypes.byref(err_w), ctypes.byref(sa), 0):
+                    raise _fail("CreatePipe failed")
+                handles += [err_r.value, err_w.value]
+                k.SetHandleInformation(err_r, HANDLE_FLAG_INHERIT, 0)
 
             size = ctypes.c_size_t(0)
             k.InitializeProcThreadAttributeList(None, 2, 0, ctypes.byref(size))
@@ -267,7 +275,8 @@ class ContainedProcess:
                 raise _fail("InitializeProcThreadAttributeList failed")
             try:
                 caps = SECURITY_CAPABILITIES(sid_ptr, None, 0, 0)                  # no capabilities: no network
-                inherit = (ctypes.c_void_p * 2)(in_r.value, out_w.value)          # inherit these two handles only
+                pass_on = [in_r.value, out_w.value] + ([err_w.value] if capture_stderr else [])
+                inherit = (ctypes.c_void_p * len(pass_on))(*pass_on)            # inherit these handles only
                 if not k.UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
                                                    ctypes.byref(caps), ctypes.sizeof(caps), None, None) or \
                    not k.UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit,
@@ -277,7 +286,7 @@ class ContainedProcess:
                 si.StartupInfo.cb = ctypes.sizeof(STARTUPINFOEXW)
                 si.StartupInfo.dwFlags = STARTF_USESTDHANDLES
                 si.StartupInfo.hStdInput, si.StartupInfo.hStdOutput = in_r.value, out_w.value
-                si.StartupInfo.hStdError = None                                    # stderr discarded
+                si.StartupInfo.hStdError = err_w.value if capture_stderr else None  # normally discarded
                 si.lpAttributeList = ctypes.cast(attrs, ctypes.c_void_p)
                 pi = PROCESS_INFORMATION()
                 cmdline = ctypes.create_unicode_buffer(subprocess.list2cmdline(argv))
@@ -292,7 +301,11 @@ class ContainedProcess:
             self._process, self._thread = pi.hProcess, pi.hThread
             k.CloseHandle(in_r)                     # the child's ends: close ours so EOF works
             k.CloseHandle(out_w)
-            handles = [h for h in handles if h not in (in_r.value, out_w.value)]
+            if capture_stderr:
+                k.CloseHandle(err_w)
+            handles = [h for h in handles if h not in (in_r.value, out_w.value, err_w.value)]
+            self._stderr = open(msvcrt.open_osfhandle(err_r.value, os.O_RDONLY), "rb", buffering=0) \
+                if capture_stderr else None
             self._stdin = open(msvcrt.open_osfhandle(in_w.value, 0), "wb", buffering=0)
             self._stdout = open(msvcrt.open_osfhandle(out_r.value, os.O_RDONLY), "rb", buffering=0)
             handles = []
@@ -345,9 +358,23 @@ class ContainedProcess:
             except OSError:
                 pass
 
+        err = bytearray()
+
+        def read_err() -> None:
+            try:
+                while self._stderr is not None and len(err) < 20_000:
+                    chunk = self._stderr.read(4096)
+                    if not chunk:
+                        break
+                    err.extend(chunk)
+            except OSError:
+                pass
+
         tw, tr = threading.Thread(target=write, daemon=True), threading.Thread(target=read, daemon=True)
+        te = threading.Thread(target=read_err, daemon=True)
         tw.start()
         tr.start()
+        te.start()
         ms = 0xFFFFFFFF if timeout is None else max(0, int(timeout * 1000))
         res = self._k.WaitForSingleObject(self._process, ms)
         if res == WAIT_TIMEOUT:
@@ -356,7 +383,13 @@ class ContainedProcess:
             self._finish(tw, tr)
             raise subprocess.TimeoutExpired("worker", timeout or 0)
         self._finish(tw, tr)
-        return bytes(out), b""
+        te.join(5)
+        if self._stderr is not None:
+            try:
+                self._stderr.close()
+            except OSError:
+                pass
+        return bytes(out), bytes(err)
 
     def _finish(self, tw: threading.Thread, tr: threading.Thread) -> None:
         from ctypes import wintypes as w
@@ -371,3 +404,25 @@ class ContainedProcess:
             except OSError:
                 pass
         self._k.CloseHandle(self._process)
+
+
+def diagnose(exe: str, site_paths: list[str]) -> list[tuple[str, int | None, str]]:
+    """Start small Python programs in the container (no Job Object) and return (what, exit code, last error lines).
+    Used by tools.sandbox_check when the worker fails, to show what Python itself said."""
+    from engine.sandbox import container_env
+    probes = [("start Python", [exe, "-I", "-B", "-c", "import sys; print(sys.version)"]),
+              ("import the standard library", [exe, "-I", "-B", "-c", "import json, email, zipfile, hashlib, ssl"]),
+              ("import PhishTriage's worker code",
+               [exe, "-I", "-B", "-c", f"import sys; sys.path[:0] = [{str(ROOT)!r}] + {site_paths!r}; "
+                                       "import engine.sandbox, engine.attachment_inspector"])]
+    out = []
+    for what, argv in probes:
+        try:
+            proc = ContainedProcess(argv, container_env(), cwd=str(ROOT / "engine"), capture_stderr=True)
+            proc.resume()
+            _, err = proc.communicate(b"", timeout=30)
+            lines = err.decode("utf-8", "replace").strip().splitlines()[-4:]
+            out.append((what, proc.returncode, " | ".join(lines)))
+        except Exception as exc:                                        # report, never raise from a diagnostic
+            out.append((what, None, f"{type(exc).__name__}: {exc}"))
+    return out

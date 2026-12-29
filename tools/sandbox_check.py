@@ -33,11 +33,18 @@ def main() -> int:
     if run.status != "ok" or not isinstance(run.output, dict):
         print(f"FAILED: the worker did not complete ({run.status}: {run.note})")
         if IS_WINDOWS:
-            from engine.appcontainer import _grants_file
+            from engine.appcontainer import _grants_file, diagnose
+            from engine.sandbox import worker_python
             try:
-                print(f"  Read access recorded in {_grants_file()}: {_grants_file().read_text(encoding='utf-8')[:3000]}")
-            except OSError:
+                import json as _json
+                n = len(_json.loads(_grants_file().read_text(encoding="utf-8")).get("paths", []))
+                print(f"  Read access recorded for {n} paths in {_grants_file()}")
+            except (OSError, ValueError):
                 print(f"  No read access recorded yet ({_grants_file()}); run: python -m tools.sandbox_setup")
+            exe, paths = worker_python()
+            print("  Diagnosis inside the AppContainer:")
+            for what, code, said in diagnose(exe, paths):
+                print(f"    {'ok    ' if code == 0 else 'FAILED'} {what} (exit {code}){': ' + said if said else ''}")
         return 1
     sb = run.sandbox
     if run.output.get("notes"):

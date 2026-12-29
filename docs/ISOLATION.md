@@ -46,7 +46,7 @@ The AppContainer can read nothing of yours unless granted. The first isolated ru
 * PhishTriage's `engine` and `config` folders, and the list of names in PhishTriage's top folder (so Python can find
   `engine`; nothing in its other folders, such as your cases in `user_data`, can be opened);
 * the interpreter's own files, `DLLs`, the standard library (`Lib`, but not a venv's base `site-packages`) and, for
-  Anaconda, `Library\bin`;
+  Anaconda, `Library\bin`; the list of names in the interpreter's folder and in `Lib`, so Python can find modules;
 * the `site-packages` the app runs from.
 
 No administrator rights are needed. The grants are recorded in `%LOCALAPPDATA%\PhishTriage\appcontainer-grants.json`;

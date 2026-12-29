@@ -201,6 +201,7 @@ def test_appcontainer_grants_only_code_and_interpreter_not_base_packages(tmp_pat
     assert got[str(ac.ROOT)] is None                                     # names only, nothing inherited below it
     assert got[str(home / "Lib" / "email")] is True and got[str(home / "Lib" / "os.py")] is False
     assert str(home / "Lib" / "site-packages") not in got                 # a venv's base packages: not granted
+    assert got[str(home)] is None and got[str(home / "Lib")] is None      # listed (names only) so imports work
     assert got[str(venv_site)] is True and got[str(home / "DLLs")] is True
     assert str(home / "python313.dll") in got and str(home / "notes.txt") not in got
     assert not any("user_data" in p or "eval_samples" in p for p in got)    # never your cases or samples
@@ -244,3 +245,12 @@ def test_container_environment_adds_profile_folders_but_no_secrets(monkeypatch):
     env = sandbox.container_env()
     assert env["LOCALAPPDATA"].endswith("Local") and env["USERPROFILE"] == r"C:\Users\x"
     assert "VIRUSTOTAL_API_KEY" not in env and "VIRUSTOTAL_API_KEY" not in sandbox.minimal_env()
+
+
+@pytest.mark.skipif(not WIN, reason="Windows AppContainer")
+def test_appcontainer_diagnosis_runs_python_and_imports_the_worker_code():
+    from engine.appcontainer import diagnose
+    from engine.sandbox import worker_python
+    exe, paths = worker_python()
+    res = diagnose(exe, paths)
+    assert [code for _, code, _ in res] == [0, 0, 0], res
