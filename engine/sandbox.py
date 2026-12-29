@@ -59,6 +59,18 @@ def minimal_env() -> dict[str, str]:
     return env
 
 
+# Windows rewrites these for an AppContainer process (to its own folder) and refuses to start one without them
+# (error 203). They are folder paths and names, not secrets.
+_CONTAINER_KEEP = ("USERPROFILE", "LOCALAPPDATA", "APPDATA", "ALLUSERSPROFILE", "PROGRAMDATA", "HOMEDRIVE", "HOMEPATH",
+                   "USERNAME", "USERDOMAIN", "PUBLIC", "PROGRAMFILES", "COMMONPROGRAMFILES")
+
+
+def container_env() -> dict[str, str]:
+    env = minimal_env()
+    env.update({k: os.environ[k] for k in _CONTAINER_KEEP if k in os.environ})
+    return env
+
+
 def worker_python() -> tuple[str, list[str]]:
     """The interpreter to start, and extra package folders for it.
 
@@ -409,7 +421,7 @@ def run_worker(task: str, request: dict[str, Any], data: bytes, *, timeout: floa
                         return WorkerRun("failed", note=f"Isolation could not be set up ({problem}), so the file was "
                                                         "not processed.")
                     from engine.appcontainer import ROOT as APP_ROOT, ContainedProcess
-                    proc = ContainedProcess(argv, minimal_env(), cwd=str(APP_ROOT / "engine"))   # started suspended
+                    proc = ContainedProcess(argv, container_env(), cwd=str(APP_ROOT / "engine"))  # started suspended
                 else:
                     proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                             stderr=subprocess.DEVNULL, env=minimal_env(), cwd=workdir)

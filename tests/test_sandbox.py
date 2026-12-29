@@ -232,3 +232,12 @@ def test_pdf_states_how_each_attachment_was_isolated(tmp_path):
     ref = analyze_eml(raw, "x.eml", s, repo, user_config=cfg).reference
     text = " ".join(p.extract_text() for p in PdfReader(export_pdf(repo, s, ref)).pages)
     assert "Isolation: separate process" in text
+
+
+def test_container_environment_adds_profile_folders_but_no_secrets(monkeypatch):
+    monkeypatch.setenv("LOCALAPPDATA", r"C:\Users\x\AppData\Local")
+    monkeypatch.setenv("USERPROFILE", r"C:\Users\x")
+    monkeypatch.setenv("VIRUSTOTAL_API_KEY", "secret")
+    env = sandbox.container_env()
+    assert env["LOCALAPPDATA"].endswith("Local") and env["USERPROFILE"] == r"C:\Users\x"
+    assert "VIRUSTOTAL_API_KEY" not in env and "VIRUSTOTAL_API_KEY" not in sandbox.minimal_env()
