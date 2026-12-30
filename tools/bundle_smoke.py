@@ -42,7 +42,7 @@ def main(folder: str) -> int:
             return 1
     env = {**os.environ, "PHISHTRIAGE_DATA_DIR": str(root.parent / "smoke-data")}
     steps = [
-        ("dependencies import", ["-c", "import streamlit, sqlalchemy, reportlab, yara, extract_msg, oletools, pypdf, "
+        ("dependencies import", ["-c", "import streamlit, sqlalchemy, reportlab, yara, olefile, dkim, dns.resolver, geoip2, requests, "
                                        "keyring, tldextract; print('ok')"], None),
         ("analysis of a synthetic message", ["-c", ANALYSE], SAMPLE.decode()),
         ("isolation setup", ["-m", "tools.sandbox_setup"], None),
