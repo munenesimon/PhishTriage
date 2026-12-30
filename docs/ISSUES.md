@@ -112,7 +112,8 @@ YARA scanning. See ENRICHMENT.md and CALIBRATION.md, round 9.
   encrypted PDFs (reported as unknown).
 * Phase 7 follow-ups: YARA/ClamAV on individual archive members; sandbox hand-off (Windows Sandbox config with
   networking disabled) is a possible add-on.
-* Phase 8 remainder: see the OPEN items above, plus packaging (an installer or single download).
+* Phase 8 remainder: see the OPEN items above. Packaging: DONE in 1.8.0 (portable Windows download, built and
+  smoke-tested in CI and by the Release workflow); Linux and macOS install from source.
 
 ## Needs confirming when real API keys exist
 Provider details that could not be checked offline are listed in `docs/ENRICHMENT.md`. Everything else about the

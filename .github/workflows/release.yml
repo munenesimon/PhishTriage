@@ -1,7 +1,9 @@
 name: Release
 
 # Runs when the maintainer pushes a version tag (vX.Y.Z). It publishes a GitHub release only if the tag is signed by
-# a key listed in .github/allowed_signers, the tag matches APP_VERSION, and CI passed on the tagged commit.
+# a key listed in .github/allowed_signers, the tag matches APP_VERSION, and CI passed on the tagged commit. A second
+# job then builds the portable Windows download from the same tag on Windows, checks it, and attaches it (with its
+# line in SHA256SUMS.txt) to that release.
 on:
   push:
     tags: ["v*"]
@@ -77,3 +79,37 @@ jobs:
           NOTES="docs/release-notes/${V}.md"
           if [ -f "${NOTES}" ]; then ARGS=(--notes-file "${NOTES}"); else ARGS=(--generate-notes); fi
           gh release create "${TAG}" dist/* --verify-tag --title "PhishTriage ${V}" "${ARGS[@]}"
+
+  windows-download:
+    needs: release
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Build the portable download from the tag
+        run: python tools/build_windows_bundle.py --out dist --ref "${{ github.ref_name }}"
+      - name: Smoke test it (dependencies, analysis, isolation, app start)
+        shell: pwsh
+        run: |
+          $dir = Get-ChildItem dist -Directory | Select-Object -First 1
+          python tools/bundle_smoke.py $dir.FullName
+      - name: Attach it to the release, with its checksum
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          cd dist
+          ZIP=$(ls *-windows-x64.zip)
+          gh release download "${TAG}" -R "${GITHUB_REPOSITORY}" -p SHA256SUMS.txt
+          grep -v -- "-windows-x64.zip" SHA256SUMS.txt > sums.new || true
+          sha256sum "${ZIP}" >> sums.new
+          mv sums.new SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "${TAG}" -R "${GITHUB_REPOSITORY}" "${ZIP}" SHA256SUMS.txt --clobber

@@ -54,7 +54,16 @@ now, and every finding sorted by severity.
 | **Check a suspicious email**: upload or paste the original, with help on getting it | **Dark mode**: one click in the corner, remembered per browser |
 | ![Upload](docs/images/01-upload.png) | ![Dark mode](docs/images/07-dark-mode.png) |
 
-## Run
+## Download (Windows)
+
+From the [latest release](https://github.com/munenesimon/PhishTriage/releases/latest), download
+`PhishTriage-<version>-windows-x64.zip`, unzip it anywhere, and double-click **PhishTriage.cmd**. Nothing needs
+installing: the download carries its own Python and the hash-checked dependencies. Your investigations are kept in
+`%LOCALAPPDATA%\PhishTriage\data`, so a newer download keeps them. **Check isolation.cmd** shows the sandboxed worker
+refusing the network and your files. Each download is built from the signed tag on a Windows runner, checked
+(dependencies, a test analysis, the isolation check, the app starting), and listed in the release's `SHA256SUMS.txt`.
+
+## Run from source
 
 Windows (PowerShell, from this folder):
 ```
